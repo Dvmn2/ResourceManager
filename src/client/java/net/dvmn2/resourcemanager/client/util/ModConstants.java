@@ -1,15 +1,11 @@
 package net.dvmn2.resourcemanager.client.util;
 
 /**
- * Общие константы мода, чтобы не разбрасывать "магические строки" по
- * разным классам.
+ * Constants shared across the mod.
  */
 public final class ModConstants {
 
-    /**
-     * Namespace мода — используется для id вкладок и reload-листенера.
-     * <p>
-     */
+    /** Mod id; also the namespace of item group ids and of the reload listener id. */
     public static final String MOD_ID = "resourcemanager";
 
     private ModConstants() {

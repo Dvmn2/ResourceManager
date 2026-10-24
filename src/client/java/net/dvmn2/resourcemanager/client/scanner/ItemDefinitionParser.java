@@ -1,30 +1,40 @@
 package net.dvmn2.resourcemanager.client.scanner;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.dvmn2.resourcemanager.client.scanner.handler.CustomModelDataVariantHandler;
 import net.dvmn2.resourcemanager.client.scanner.handler.CustomNameVariantHandler;
 import net.dvmn2.resourcemanager.client.scanner.handler.ItemDefinitionHandler;
 import net.dvmn2.resourcemanager.client.scanner.handler.ItemModelPreviewHandler;
+import net.dvmn2.resourcemanager.client.util.ModConstants;
+import net.dvmn2.resourcemanager.client.util.ResourcePackUtils;
 import net.minecraft.resource.Resource;
 import net.minecraft.util.Identifier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /**
- * Разбирает один item-definition JSON файл (из папки {@code "items/"}
- * ресурспака) и передаёт вложенный объект {@code "model"} первому
- * подходящему обработчику. Порядок обработчиков важен: сначала проверяются
- * более специфичные select-варианты (custom_name, custom_model_data), и
- * только затем — обычные модели (item_model).
+ * Parses item definition JSON files (the {@code items/} folder of a resource pack) and passes the nested
+ * {@code "model"} object to the first handler that recognizes it.
+ * <p>
+ * Handler order matters: the specific {@code select} variants (custom name, custom model data) are checked
+ * first, plain models last. Used on the client thread.
  */
 public final class ItemDefinitionParser {
 
-    private static final String ITEMS_DIR_PREFIX = "items";
-    private static final String JSON_EXTENSION = ".json";
+    /** Resource folder that holds item definitions. */
+    public static final String ROOT = "items";
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(ModConstants.MOD_ID);
+
+    private static final String KEY_MODEL = "model";
 
     private final List<ItemDefinitionHandler> handlers = List.of(
             new CustomNameVariantHandler(),
@@ -33,58 +43,51 @@ public final class ItemDefinitionParser {
     );
 
     /**
-     * Разбирает все ресурсы, найденные под одним и тем же путём (переопределения из разных паков).
+     * Parses every resource found under one path (the same file overridden in several packs).
+     *
+     * @return the number of resources that could not be read or had an unexpected structure
      */
-    public void parseEntry(Identifier resourceId, List<Resource> resources) {
-        Identifier itemId = toItemId(resourceId);
-        if (itemId == null) return;
-
-        for (Resource resource : resources) {
-            parseSingleResource(itemId, resource);
+    public int parseEntry(Identifier resourceId, List<Resource> resources) {
+        Identifier itemId = ResourcePackUtils.toLogicalId(resourceId, ROOT);
+        if (itemId == null) {
+            return 0;
         }
+
+        int unreadable = 0;
+        for (Resource resource : resources) {
+            if (!tryParse(itemId, resource)) {
+                unreadable++;
+            }
+        }
+        return unreadable;
     }
 
-    private void parseSingleResource(Identifier itemId, Resource resource) {
+    /**
+     * @return {@code false} if the resource could not be read or had an unexpected structure
+     */
+    private boolean tryParse(Identifier itemId, Resource resource) {
         try (InputStream inputStream = resource.getInputStream();
              InputStreamReader reader = new InputStreamReader(inputStream, StandardCharsets.UTF_8)) {
 
             JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
-            if (!root.has("model") || !root.get("model").isJsonObject()) return;
+            JsonElement model = root.get(KEY_MODEL);
+            if (model == null || !model.isJsonObject()) {
+                return true; // a valid file without a model object: nothing to list
+            }
 
-            JsonObject model = root.getAsJsonObject("model");
             for (ItemDefinitionHandler handler : handlers) {
-                if (handler.matches(model)) {
-                    handler.handle(itemId, model, resource);
+                if (handler.matches(model.getAsJsonObject())) {
+                    handler.handle(itemId, model.getAsJsonObject(), resource);
                     break;
                 }
             }
-        } catch (Exception ignored) {
-            // Файл не является валидным JSON-описанием предмета — пропускаем.
-            // Осознанно широкий catch: ресурспаки сторонних авторов могут
-            // содержать невалидный или неожиданно структурированный JSON,
-            // и падать здесь для одного файла не должно ронять весь reload.
-            //
-            // File is not a valid JSON item-definition — skip it.
-            // Intentionally broad catch: third-party resource packs can
-            // ship invalid or unexpectedly structured JSON, and failing on
-            // a single file here should not crash the whole reload.
+            return true;
+        } catch (IOException | RuntimeException ex) {
+            // Boundary with third-party data: resource packs may ship invalid or unexpectedly structured
+            // JSON (Gson and the handlers throw unchecked exceptions for that). One bad file must not
+            // abort the whole reload, so it is skipped, counted and logged.
+            LOGGER.debug("Skipping unreadable item definition {} from pack {}", itemId, resource.getPackId(), ex);
+            return false;
         }
-    }
-
-    /**
-     * Превращает путь ресурса {@code "items/foo/bar.json"} в id предмета {@code "ns:foo/bar"}.
-     */
-    private Identifier toItemId(Identifier resourceId) {
-        String path = resourceId.getPath();
-        if (!path.endsWith(JSON_EXTENSION)) return null;
-
-        String withoutExtension = path.substring(0, path.length() - JSON_EXTENSION.length());
-        if (!withoutExtension.startsWith(ITEMS_DIR_PREFIX)) return null;
-
-        String itemPath = withoutExtension.substring(ITEMS_DIR_PREFIX.length());
-        if (itemPath.startsWith("/")) itemPath = itemPath.substring(1);
-        if (itemPath.isEmpty()) return null;
-
-        return Identifier.of(resourceId.getNamespace(), itemPath);
     }
 }

@@ -2,32 +2,16 @@
   "schemaVersion": 1,
   "id": "resourcemanager",
   "version": "${version}",
-  "name": "Resource Manager",
-  "description": "Allows player to see all available renaming and remodeling for items!",
-  "authors": [
-    "DVMN2"
-  ],
+  "name": "ResourceManager",
+  "description": "Lists every item model, custom model data, custom name and armor variant from your resource packs in creative inventory tabs.",
+  "authors": ["DVMN2"],
   "contact": {},
   "license": "All-Rights-Reserved",
   "icon": "assets/resourcemanager/icon.png",
   "environment": "client",
   "entrypoints": {
-    "fabric-datagen": [
-      "net.dvmn2.resourcemanager.client.ResourceManagerDataGenerator"
-    ],
-    "client": [
-      "net.dvmn2.resourcemanager.client.ResourceManagerClient"
-    ],
-    "main": [
-      "net.dvmn2.resourcemanager.ResourceManager"
-    ]
+    "client": ["net.dvmn2.resourcemanager.client.ResourceManagerClient"]
   },
-  "mixins": [
-    {
-      "config": "resourcemanager.client.mixins.json",
-      "environment": "client"
-    }
-  ],
   "depends": {
     "fabricloader": ">=${loader_version}",
     "fabric-api": "*",

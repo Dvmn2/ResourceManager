@@ -1,9 +1,11 @@
 package net.dvmn2.resourcemanager.client.group;
 
-import net.dvmn2.resourcemanager.client.registry.ScannedItemsRegistry;
+import net.dvmn2.resourcemanager.client.state.ScannedItemsState;
+import net.dvmn2.resourcemanager.client.state.ScannedItemsState.Category;
 import net.dvmn2.resourcemanager.client.util.ModConstants;
 import net.fabricmc.fabric.api.itemgroup.v1.FabricItemGroup;
 import net.minecraft.component.DataComponentTypes;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemGroup;
 import net.minecraft.item.ItemGroups;
 import net.minecraft.item.ItemStack;
@@ -16,138 +18,77 @@ import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.Identifier;
 
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 
 /**
- * Регистрация четырёх вкладок творческого инвентаря, отображающих
- * результаты сканирования подключённых ресурспаков: {@code item_model},
- * {@code custom_model_data}, {@code custom_name} и {@code equippable}.
+ * Registers the four creative inventory tabs that show the scan results
+ * ({@code item_model}, {@code custom_model_data}, {@code custom_name}, {@code equippable}).
  * <p>
- * Если для какой-то вкладки ресурспаки не дали ни одной записи, вместо
- * пустой вкладки показывается один предмет-заглушка с поясняющим именем
- * (см. {@link #createEmptyPlaceholder(Text)}), чтобы было понятно, что мод
- * работает, а не что вкладка сломана.
+ * A tab with no entries shows a single placeholder item, so it is clear that the mod works and the tab
+ * is merely empty.
+ * <p>
+ * Tab titles and placeholder texts are translation keys {@code resourcemanager.item_group.<category>}
+ * and {@code resourcemanager.item_group.<category>.empty}. Client thread only.
  */
 public final class ModItemGroups {
 
-    public static final RegistryKey<ItemGroup> ITEM_MODEL_TAB_KEY = RegistryKey.of(
-            RegistryKeys.ITEM_GROUP,
-            Identifier.of(ModConstants.MOD_ID, "item_model_tab")
-    );
+    private static final String TAB_ID_SUFFIX = "_tab";
+    private static final String TRANSLATION_PREFIX = ModConstants.MOD_ID + ".item_group.";
+    private static final String EMPTY_SUFFIX = ".empty";
 
-    public static final RegistryKey<ItemGroup> CUSTOM_MODEL_DATA_TAB_KEY = RegistryKey.of(
-            RegistryKeys.ITEM_GROUP,
-            Identifier.of(ModConstants.MOD_ID, "custom_model_data_tab")
-    );
+    private static final Map<Category, RegistryKey<ItemGroup>> KEYS = new EnumMap<>(Category.class);
 
-    public static final RegistryKey<ItemGroup> CUSTOM_NAME_TAB_KEY = RegistryKey.of(
-            RegistryKeys.ITEM_GROUP,
-            Identifier.of(ModConstants.MOD_ID, "custom_name_tab")
-    );
-
-    public static final RegistryKey<ItemGroup> EQUIPPABLE_TAB_KEY = RegistryKey.of(
-            RegistryKeys.ITEM_GROUP,
-            Identifier.of(ModConstants.MOD_ID, "equippable_tab")
-    );
+    static {
+        for (Category category : Category.values()) {
+            Identifier tabId = Identifier.of(ModConstants.MOD_ID, category.getId() + TAB_ID_SUFFIX);
+            KEYS.put(category, RegistryKey.of(RegistryKeys.ITEM_GROUP, tabId));
+        }
+    }
 
     private ModItemGroups() {
     }
 
     /**
-     * Регистрирует все четыре вкладки в реестре ItemGroup. Вызывается один раз при инициализации клиента.
-     * <p>
-     * Название вкладки и текст-заглушка берутся из lang-файлов
-     * (assets/resourcemanager/lang/ru_ru.json, en_us.json) через
-     * Text.translatable — язык подбирается автоматически движком по
-     * текущей настройке языка клиента, отдельная логика локализации (как
-     * в серверном плагине CameraManagerPlugin) здесь не нужна.
-     * <p>
-     * Tab titles and the empty-state text come from lang files
-     * (assets/resourcemanager/lang/ru_ru.json, en_us.json) via
-     * Text.translatable — the language is resolved automatically by the
-     * engine from the client's current language setting; no separate
-     * localization logic (like in the CameraManagerPlugin server plugin)
-     * is needed here.
+     * Registers all tabs. Called once while the client initializes.
      */
     public static void registerAll() {
-        Registry.register(Registries.ITEM_GROUP, ITEM_MODEL_TAB_KEY, FabricItemGroup.builder()
-                .icon(() -> new ItemStack(Items.PAINTING))
-                .displayName(Text.translatable("itemGroup.resourcemanager.item_model"))
-                .entries((context, entries) -> addEntriesOrPlaceholder(
-                        ScannedItemsRegistry.ITEM_MODEL_ENTRIES, entries,
-                        Text.translatable("itemGroup.resourcemanager.item_model.empty")))
-                .build());
-
-        Registry.register(Registries.ITEM_GROUP, CUSTOM_MODEL_DATA_TAB_KEY, FabricItemGroup.builder()
-                .icon(() -> new ItemStack(Items.REDSTONE_BLOCK))
-                .displayName(Text.translatable("itemGroup.resourcemanager.custom_model_data"))
-                .entries((context, entries) -> addEntriesOrPlaceholder(
-                        ScannedItemsRegistry.CUSTOM_MODEL_DATA_ENTRIES, entries,
-                        Text.translatable("itemGroup.resourcemanager.custom_model_data.empty")))
-                .build());
-
-        Registry.register(Registries.ITEM_GROUP, CUSTOM_NAME_TAB_KEY, FabricItemGroup.builder()
-                .icon(() -> new ItemStack(Items.NAME_TAG))
-                .displayName(Text.translatable("itemGroup.resourcemanager.custom_name"))
-                .entries((context, entries) -> addEntriesOrPlaceholder(
-                        ScannedItemsRegistry.CUSTOM_NAME_ENTRIES, entries,
-                        Text.translatable("itemGroup.resourcemanager.custom_name.empty")))
-                .build());
-
-        Registry.register(Registries.ITEM_GROUP, EQUIPPABLE_TAB_KEY, FabricItemGroup.builder()
-                .icon(() -> new ItemStack(Items.DIAMOND_CHESTPLATE))
-                .displayName(Text.translatable("itemGroup.resourcemanager.equippable"))
-                .entries((context, entries) -> addEntriesOrPlaceholder(
-                        ScannedItemsRegistry.EQUIPPABLE_ENTRIES, entries,
-                        Text.translatable("itemGroup.resourcemanager.equippable.empty")))
-                .build());
+        for (Category category : Category.values()) {
+            Registry.register(Registries.ITEM_GROUP, KEYS.get(category), FabricItemGroup.builder()
+                    .icon(() -> new ItemStack(iconOf(category)))
+                    .displayName(Text.translatable(TRANSLATION_PREFIX + category.getId()))
+                    .entries((context, entries) -> addEntriesOrPlaceholder(category, entries))
+                    .build());
+        }
     }
 
     /**
-     * Принудительно обновляет содержимое всех четырёх вкладок. Нужно, когда
-     * игрок уже находится в мире во время перезагрузки ресурсов — иначе
-     * новые предметы появились бы только после повторного открытия книги
-     * творческого режима.
+     * Rebuilds the content of all tabs.
      * <p>
-     * После своих вкладок дополнительно обновляется ванильная вкладка
-     * "Search Items" ({@link ItemGroups#SEARCH}). Она сама не сканирует
-     * предметы, а лишь копирует уже готовый список из всех обычных вкладок
-     * в момент своего собственного {@code updateEntries(...)} — поэтому её
-     * нужно обновлять именно ПОСЛЕ наших вкладок, иначе после удаления
-     * ресурспака в поиске остаются "призрачные" старые записи, хотя сами
-     * вкладки мода уже пусты.
+     * Needed when resources are reloaded while the player is already in a world; otherwise new items would
+     * appear only after the creative inventory is opened again. The vanilla search tab is updated last: it
+     * does not scan items itself but copies the entries of all other tabs at the moment of its own update,
+     * so updating it earlier leaves ghost entries of a removed pack in the search results.
+     *
+     * @param context display context of the current world
      */
     public static void refreshEntries(ItemGroup.DisplayContext context) {
-        ItemGroup itemModelTab = Registries.ITEM_GROUP.get(ITEM_MODEL_TAB_KEY);
-        if (itemModelTab != null) itemModelTab.updateEntries(context);
+        for (Category category : Category.values()) {
+            ItemGroup group = Registries.ITEM_GROUP.get(KEYS.get(category));
+            if (group != null) {
+                group.updateEntries(context);
+            }
+        }
 
-        ItemGroup customModelDataTab = Registries.ITEM_GROUP.get(CUSTOM_MODEL_DATA_TAB_KEY);
-        if (customModelDataTab != null) customModelDataTab.updateEntries(context);
+        ItemGroup searchGroup = Registries.ITEM_GROUP.get(ItemGroups.SEARCH);
+        if (searchGroup != null) {
+            searchGroup.updateEntries(context);
+        }
 
-        ItemGroup customNameTab = Registries.ITEM_GROUP.get(CUSTOM_NAME_TAB_KEY);
-        if (customNameTab != null) customNameTab.updateEntries(context);
-
-        ItemGroup equippableTab = Registries.ITEM_GROUP.get(EQUIPPABLE_TAB_KEY);
-        if (equippableTab != null) equippableTab.updateEntries(context);
-
-        ItemGroup searchTab = Registries.ITEM_GROUP.get(ItemGroups.SEARCH);
-        if (searchTab != null) searchTab.updateEntries(context);
-
-        // Известное ограничение (не исправлено, т.к. требует отдельного
-        // разбирательства с внутренним поисковым индексом клиента): этот
-        // вызов должен пересобирать индекс MinecraftClient#getSearchManager(),
-        // которым пользуется текстовое поле поиска в крео-инвентаре, но
-        // фактически не делает этого. Возможный путь к рабочему решению —
-        // миксин в SearchManager с принудительным вызовом переиндексации
-        // после обновления всех вкладок выше.
-        //
-        // Known limitation (not fixed here, needs separate investigation
-        // into the client's internal search index): this call is supposed
-        // to rebuild the index used by MinecraftClient#getSearchManager()
-        // (which backs the search box in the creative inventory), but it
-        // does not actually do so. A possible working fix would be a mixin
-        // into SearchManager that forces re-indexing after the tab updates
-        // above.
+        // Known limitation: this call is meant to rebuild the index behind the creative search box
+        // (MinecraftClient#getSearchManager()), but in practice the index keeps stale entries. A possible
+        // fix is a mixin into SearchManager that forces re-indexing after the tabs above are updated.
         ItemGroups.updateDisplayContext(
                 context.enabledFeatures(),
                 context.hasPermissions(),
@@ -155,22 +96,28 @@ public final class ModItemGroups {
         );
     }
 
-    /**
-     * Добавляет во вкладку либо реальные найденные предметы, либо (если
-     * список пуст) один предмет-заглушку с поясняющим сообщением.
-     */
-    private static void addEntriesOrPlaceholder(List<ItemStack> source, ItemGroup.Entries target, Text emptyMessage) {
+    private static Item iconOf(Category category) {
+        return switch (category) {
+            case ITEM_MODEL -> Items.PAINTING;
+            case CUSTOM_MODEL_DATA -> Items.REDSTONE_BLOCK;
+            case CUSTOM_NAME -> Items.NAME_TAG;
+            case EQUIPPABLE -> Items.DIAMOND_CHESTPLATE;
+        };
+    }
+
+    private static void addEntriesOrPlaceholder(Category category, ItemGroup.Entries target) {
+        List<ItemStack> source = ScannedItemsState.entries(category);
         if (source.isEmpty()) {
-            target.add(createEmptyPlaceholder(emptyMessage));
-        } else {
-            source.forEach(target::add);
+            Text message = Text.translatable(TRANSLATION_PREFIX + category.getId() + EMPTY_SUFFIX);
+            target.add(createEmptyPlaceholder(message));
+            return;
         }
+        source.forEach(target::add);
     }
 
     /**
-     * Создаёт предмет-заглушку для пустой вкладки: обычный лист бумаги с
-     * серым курсивным названием, чтобы визуально отличаться от настоящих
-     * найденных записей (у них имя всегда не курсивное).
+     * Creates the placeholder of an empty tab: a paper with a gray italic name. Real entries are never
+     * italic, so the placeholder is easy to tell apart.
      */
     private static ItemStack createEmptyPlaceholder(Text message) {
         ItemStack placeholder = new ItemStack(Items.PAPER);

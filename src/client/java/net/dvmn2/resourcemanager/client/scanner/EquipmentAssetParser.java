@@ -2,27 +2,30 @@ package net.dvmn2.resourcemanager.client.scanner;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import net.dvmn2.resourcemanager.client.registry.ScannedItemsRegistry;
+import net.dvmn2.resourcemanager.client.state.ScannedItemsState;
+import net.dvmn2.resourcemanager.client.state.ScannedItemsState.Category;
+import net.dvmn2.resourcemanager.client.util.ModConstants;
 import net.dvmn2.resourcemanager.client.util.ResourcePackUtils;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.component.type.EquippableComponent;
-import net.minecraft.component.type.NbtComponent;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.item.equipment.EquipmentAsset;
 import net.minecraft.item.equipment.EquipmentAssetKeys;
-import net.minecraft.nbt.NbtCompound;
 import net.minecraft.registry.RegistryKey;
-import net.minecraft.registry.RegistryKeys;
 import net.minecraft.registry.entry.RegistryEntry;
 import net.minecraft.resource.Resource;
 import net.minecraft.resource.ResourceManager;
 import net.minecraft.sound.SoundEvent;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
+import org.jetbrains.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -35,76 +38,78 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Разбирает один equipment-asset JSON файл (из папки {@code "equipment/"}
- * ресурспака, например {@code assets/armor/equipment/anarch_i_c.json}) и
- * регистрирует по нему предмет(ы)-превью.
+ * Parses equipment asset JSON files (the {@code equipment/} folder of a resource pack, for example
+ * {@code assets/armor/equipment/anarch_i_c.json}) and registers preview items for them.
  * <p>
- * <b>Единственный источник истины для слота и материала — имя файла</b>,
- * по схеме {@code name_materials_types}:
+ * <b>The file name is the only source of truth for slot and material</b>, following the scheme
+ * {@code name_materials_types}:
  * <pre>
- * name      — произвольное имя (может содержать "_")
- * materials — строка из букв: l-кожа, m-кольчуга, c-медь, i-железо,
- *             g-золото, d-алмаз, n-незерит
- * types     — строка из букв: h-шлем, c-нагрудник, l-поножи, b-ботинки,
- *             e-элитра (у элитры материалов не бывает)
+ * name      - any name (may contain "_")
+ * materials - letters: l leather, m chainmail, c copper, i iron, g gold, d diamond, n netherite
+ * types     - letters: h helmet, c chestplate, l leggings, b boots, e elytra (elytra has no material)
  * </pre>
- * Пример: {@code anarch_i_c} → железная кираса. Пример:
- * {@code chaps_lig_hl} → 6 превью (кожа/железо/золото × шлем/поножи).
+ * Example: {@code anarch_i_c} is an iron chestplate; {@code chaps_lig_hl} gives six previews
+ * (leather, iron, gold, each as helmet and leggings).
  * <p>
- * Валидны только последние два {@code "_"}-сегмента имени. Если суффикс
- * не проходит валидацию (не все символы из своего алфавита, или сегментов
- * меньше трёх), ассет считается не размеченным и пропускается.
+ * Only the last two {@code "_"} segments are validated. If the suffix is invalid (a character outside its
+ * alphabet, or fewer than three segments) the asset is considered unmarked and is skipped.
  * <p>
- * <b>Звук надевания.</b> Если в загруженных ресурспаках есть
- * {@code sounds.json} с ключом, совпадающим с ПОЛНЫМ именем ассета
- * (включая суффикс {@code _materials_types}, например {@code anarch_i_c}),
- * этот звук используется как звук надевания вместо звука материала. Иначе
- * используется звук надевания реального базового предмета
- * (см. {@link #resolveEquipSound}).
+ * <b>Equip sound.</b> If a loaded pack has a {@code sounds.json} key equal to the FULL asset name
+ * (including the {@code _materials_types} suffix, for example {@code anarch_i_c}), that sound replaces the
+ * material's sound. Otherwise the equip sound of the real base item is used, see
+ * {@link #resolveEquipSound}.
  * <p>
- * <b>Иконки.</b> Если для этого equip-варианта нашлась своя иконка среди
- * записей вкладки {@code item_model} (см. {@link #matchIcon}), эта запись
- * удаляется из вкладки {@code item_model} — см.
- * {@link #removeMatchedIconsFromItemModelTab()} — чтобы одна и та же
- * модель не отображалась дважды: и как отдельное превью, и как иконка
- * брони.
+ * <b>Icons.</b> If an {@code item_model} entry fits an equipment variant (see {@link #matchIcon}), the
+ * variant uses it as its icon and the entry is removed from the {@code item_model} tab (see
+ * {@link #removeMatchedIconsFromItemModelTab()}), so one model is not shown twice.
+ * <p>
+ * Used on the client thread.
  */
 public final class EquipmentAssetParser {
 
-    private static final String EQUIPMENT_DIR_PREFIX = "equipment";
-    private static final String JSON_EXTENSION = ".json";
-    private static final String VANILLA_PACK_ID = "vanilla";
+    /** Resource folder that holds equipment assets. */
+    public static final String ROOT = "equipment";
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(ModConstants.MOD_ID);
+
     private static final String SOUNDS_MANIFEST_FILE = "sounds.json";
+    private static final String KEY_LAYERS = "layers";
+
+    /** Minimum number of {@code "_"} segments: a name and two suffix segments. */
+    private static final int MIN_NAME_SEGMENTS = 3;
+
+    /** Number of trailing segments that form the suffix: materials and types. */
+    private static final int SUFFIX_SEGMENTS = 2;
+
+    private static final char ELYTRA_TYPE_CODE = 'e';
 
     private static final Map<Character, EquipmentSlot> TYPE_ALPHABET = Map.of(
             'h', EquipmentSlot.HEAD,
             'c', EquipmentSlot.CHEST,
             'l', EquipmentSlot.LEGS,
             'b', EquipmentSlot.FEET,
-            'e', EquipmentSlot.CHEST // элитра физически занимает слот кирасы
+            ELYTRA_TYPE_CODE, EquipmentSlot.CHEST // an elytra physically occupies the chestplate slot
     );
 
-    private static final char ELYTRA_TYPE_CODE = 'e';
-
-    // material-код -> слот -> реальный vanilla-предмет этого материала/слота.
+    /** Material code to the real vanilla item of every slot. */
     private static final Map<Character, Map<EquipmentSlot, Item>> MATERIAL_ITEMS = Map.of(
-            'l', Map.of(EquipmentSlot.HEAD, Items.LEATHER_HELMET, EquipmentSlot.CHEST, Items.LEATHER_CHESTPLATE,
-                    EquipmentSlot.LEGS, Items.LEATHER_LEGGINGS, EquipmentSlot.FEET, Items.LEATHER_BOOTS),
-            'm', Map.of(EquipmentSlot.HEAD, Items.CHAINMAIL_HELMET, EquipmentSlot.CHEST, Items.CHAINMAIL_CHESTPLATE,
-                    EquipmentSlot.LEGS, Items.CHAINMAIL_LEGGINGS, EquipmentSlot.FEET, Items.CHAINMAIL_BOOTS),
-            'c', Map.of(EquipmentSlot.HEAD, Items.COPPER_HELMET, EquipmentSlot.CHEST, Items.COPPER_CHESTPLATE,
-                    EquipmentSlot.LEGS, Items.COPPER_LEGGINGS, EquipmentSlot.FEET, Items.COPPER_BOOTS),
-            'i', Map.of(EquipmentSlot.HEAD, Items.IRON_HELMET, EquipmentSlot.CHEST, Items.IRON_CHESTPLATE,
-                    EquipmentSlot.LEGS, Items.IRON_LEGGINGS, EquipmentSlot.FEET, Items.IRON_BOOTS),
-            'g', Map.of(EquipmentSlot.HEAD, Items.GOLDEN_HELMET, EquipmentSlot.CHEST, Items.GOLDEN_CHESTPLATE,
-                    EquipmentSlot.LEGS, Items.GOLDEN_LEGGINGS, EquipmentSlot.FEET, Items.GOLDEN_BOOTS),
-            'd', Map.of(EquipmentSlot.HEAD, Items.DIAMOND_HELMET, EquipmentSlot.CHEST, Items.DIAMOND_CHESTPLATE,
-                    EquipmentSlot.LEGS, Items.DIAMOND_LEGGINGS, EquipmentSlot.FEET, Items.DIAMOND_BOOTS),
-            'n', Map.of(EquipmentSlot.HEAD, Items.NETHERITE_HELMET, EquipmentSlot.CHEST, Items.NETHERITE_CHESTPLATE,
-                    EquipmentSlot.LEGS, Items.NETHERITE_LEGGINGS, EquipmentSlot.FEET, Items.NETHERITE_BOOTS)
+            'l', armorSet(Items.LEATHER_HELMET, Items.LEATHER_CHESTPLATE,
+                    Items.LEATHER_LEGGINGS, Items.LEATHER_BOOTS),
+            'm', armorSet(Items.CHAINMAIL_HELMET, Items.CHAINMAIL_CHESTPLATE,
+                    Items.CHAINMAIL_LEGGINGS, Items.CHAINMAIL_BOOTS),
+            'c', armorSet(Items.COPPER_HELMET, Items.COPPER_CHESTPLATE,
+                    Items.COPPER_LEGGINGS, Items.COPPER_BOOTS),
+            'i', armorSet(Items.IRON_HELMET, Items.IRON_CHESTPLATE,
+                    Items.IRON_LEGGINGS, Items.IRON_BOOTS),
+            'g', armorSet(Items.GOLDEN_HELMET, Items.GOLDEN_CHESTPLATE,
+                    Items.GOLDEN_LEGGINGS, Items.GOLDEN_BOOTS),
+            'd', armorSet(Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE,
+                    Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS),
+            'n', armorSet(Items.NETHERITE_HELMET, Items.NETHERITE_CHESTPLATE,
+                    Items.NETHERITE_LEGGINGS, Items.NETHERITE_BOOTS)
     );
 
-    // Метки слотов — нужны только для поиска иконки по ключевому слову.
+    /** Slot keywords; used only to find an icon by keyword. */
     private static final Map<EquipmentSlot, String> SLOT_LABELS = Map.of(
             EquipmentSlot.HEAD, "helmet",
             EquipmentSlot.CHEST, "chestplate",
@@ -112,115 +117,142 @@ public final class EquipmentAssetParser {
             EquipmentSlot.FEET, "boots"
     );
 
-    // Идентификаторы звуковых событий, объявленных в sounds.json загруженных
-    // паков (namespace:key). Перечитывается на каждом reload.
+    /** One variant decoded from a file name: a slot and the base item (material) or an elytra. */
+    private record NamedVariant(EquipmentSlot slot, Item baseItem) {
+    }
+
+    /** Sound event ids ({@code namespace:key}) declared in {@code sounds.json} of the loaded packs. */
     private final Set<Identifier> knownSoundEventIds = new HashSet<>();
 
-    // Иконки, которые уже "забрал себе" какой-то equip-вариант в этом
-    // reload'е — их нужно убрать из вкладки item_model после сканирования.
+    /** Icons already taken by an equipment variant in this reload; removed from the tab afterwards. */
     private final Set<Identifier> usedIconIds = new HashSet<>();
 
     /**
-     * Готовит парсер к новому reload'у: очищает список забранных иконок и
-     * перечитывает {@code sounds.json} всех подключённых паков. Нужно
-     * вызвать ДО {@link #parseEntry} — см. {@link ResourcePackModelScanner#reload}.
+     * Prepares the parser for a new reload: forgets the icons taken last time and re-reads
+     * {@code sounds.json} of all packs. Must be called BEFORE {@link #parseEntry}.
      */
     public void prepareReload(ResourceManager manager) {
         usedIconIds.clear();
         loadSoundEvents(manager);
     }
 
-    private void loadSoundEvents(ResourceManager manager) {
-        knownSoundEventIds.clear();
-        for (String namespace : manager.getAllNamespaces()) {
-            manager.getResource(Identifier.of(namespace, SOUNDS_MANIFEST_FILE)).ifPresent(resource -> {
-                try (InputStream inputStream = resource.getInputStream();
-                     InputStreamReader reader = new InputStreamReader(inputStream, StandardCharsets.UTF_8)) {
-                    JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
-                    for (String key : root.keySet()) {
-                        knownSoundEventIds.add(Identifier.of(namespace, key));
-                    }
-                } catch (Exception ignored) {
-                    // sounds.json необязателен и может быть невалидным — не критично.
-                }
-            });
-        }
-    }
-
     /**
-     * Удаляет из вкладки {@code item_model} все иконки, которые в этом
-     * reload'е уже использованы как иконка какого-то equip-варианта.
-     * Вызывается ПОСЛЕ того, как все {@code equipment/*.json} разобраны —
-     * см. {@link ResourcePackModelScanner#reload}.
+     * Removes from the {@code item_model} tab every icon that an equipment variant took in this reload.
+     * Must be called AFTER all {@code equipment/*.json} files are parsed.
      */
     public void removeMatchedIconsFromItemModelTab() {
-        ScannedItemsRegistry.ITEM_MODEL_ENTRIES.removeIf(stack -> {
+        ScannedItemsState.removeIf(Category.ITEM_MODEL, stack -> {
             Identifier iconId = stack.get(DataComponentTypes.ITEM_MODEL);
             return iconId != null && usedIconIds.contains(iconId);
         });
     }
 
     /**
-     * Разбирает все ресурсы, найденные под одним и тем же путём (переопределения из разных паков).
+     * Parses every resource found under one path (the same file overridden in several packs).
+     *
+     * @return the number of resources that could not be read or had an unexpected structure
      */
-    public void parseEntry(Identifier resourceId, List<Resource> resources) {
-        Identifier assetId = toAssetId(resourceId);
-        if (assetId == null) return;
+    public int parseEntry(Identifier resourceId, List<Resource> resources) {
+        Identifier assetId = ResourcePackUtils.toLogicalId(resourceId, ROOT);
+        if (assetId == null) {
+            return 0;
+        }
 
+        int unreadable = 0;
         for (Resource resource : resources) {
-            parseSingleResource(assetId, resource);
+            if (!tryParse(assetId, resource)) {
+                unreadable++;
+            }
+        }
+        return unreadable;
+    }
+
+    private static Map<EquipmentSlot, Item> armorSet(Item head, Item chest, Item legs, Item feet) {
+        return Map.of(
+                EquipmentSlot.HEAD, head,
+                EquipmentSlot.CHEST, chest,
+                EquipmentSlot.LEGS, legs,
+                EquipmentSlot.FEET, feet
+        );
+    }
+
+    private void loadSoundEvents(ResourceManager manager) {
+        knownSoundEventIds.clear();
+        for (String namespace : manager.getAllNamespaces()) {
+            manager.getResource(Identifier.of(namespace, SOUNDS_MANIFEST_FILE))
+                    .ifPresent(resource -> readSoundEvents(namespace, resource));
         }
     }
 
-    private void parseSingleResource(Identifier assetId, Resource resource) {
-        if (VANILLA_PACK_ID.equals(resource.getPackId())) return; // ванильная броня — не интересна
+    private void readSoundEvents(String namespace, Resource resource) {
+        try (InputStream inputStream = resource.getInputStream();
+             InputStreamReader reader = new InputStreamReader(inputStream, StandardCharsets.UTF_8)) {
+
+            JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
+            for (String key : root.keySet()) {
+                knownSoundEventIds.add(Identifier.of(namespace, key));
+            }
+        } catch (IOException | RuntimeException ex) {
+            // sounds.json is optional and third-party packs may ship it invalid; the custom equip sounds
+            // of that pack are then simply unavailable.
+            LOGGER.debug("Ignoring unreadable sounds.json of namespace {}", namespace, ex);
+        }
+    }
+
+    /**
+     * @return {@code false} if the resource could not be read or had an unexpected structure
+     */
+    private boolean tryParse(Identifier assetId, Resource resource) {
+        if (ResourcePackUtils.isVanilla(resource)) {
+            return true; // vanilla armor is not interesting
+        }
 
         List<NamedVariant> variants = parseNamingConvention(assetId);
-        if (variants == null) return; // имя не размечено по схеме — пропускаем
+        if (variants.isEmpty()) {
+            return true; // the name does not follow the scheme
+        }
 
         try (InputStream inputStream = resource.getInputStream();
              InputStreamReader reader = new InputStreamReader(inputStream, StandardCharsets.UTF_8)) {
 
             JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
-            if (!root.has("layers")) return; // не похоже на equipment-asset
+            if (!root.has(KEY_LAYERS)) {
+                return true; // does not look like an equipment asset
+            }
 
             String uniqueKey = resource.getPackId() + ":" + assetId;
-            if (!ScannedItemsRegistry.markEquippableAssetSeen(uniqueKey)) return; // уже добавлен ранее
+            if (!ScannedItemsState.markSeen(Category.EQUIPPABLE, uniqueKey)) {
+                return true; // already added
+            }
 
             String packName = ResourcePackUtils.displayName(resource);
             for (NamedVariant variant : variants) {
-                registerVariant(assetId, variant.slot(), variant.baseItem(), packName);
+                registerVariant(assetId, variant, packName);
             }
-        } catch (Exception ignored) {
-            // Осознанно широкий catch — см. аналогичный комментарий в ItemDefinitionParser.
+            return true;
+        } catch (IOException | RuntimeException ex) {
+            // Same boundary as in ItemDefinitionParser: skip, count and log the bad file.
+            LOGGER.debug("Skipping unreadable equipment asset {} from pack {}", assetId, resource.getPackId(), ex);
+            return false;
         }
     }
 
     /**
-     * Один разобранный по имени файла вариант: конкретный слот + конкретный
-     * базовый предмет (материал), либо элитра.
-     */
-    private record NamedVariant(EquipmentSlot slot, Item baseItem) {
-    }
-
-    /**
-     * Пытается разобрать имя ассета (последний path-сегмент identifier'а, без
-     * расширения) по схеме {@code name_materials_types}. Возвращает
-     * {@code null}, если имя не размечено — тогда ассет пропускается целиком.
+     * Decodes the asset name (the last path segment, without extension) by the scheme
+     * {@code name_materials_types}.
+     *
+     * @return the decoded variants, or an empty list if the name is not marked by the scheme
      */
     private List<NamedVariant> parseNamingConvention(Identifier assetId) {
         String[] parts = assetId.getPath().split("_");
-        if (parts.length < 3) return null;
+        if (parts.length < MIN_NAME_SEGMENTS) {
+            return List.of();
+        }
 
         String materials = parts[parts.length - 2];
         String types = parts[parts.length - 1];
-
-        if (materials.isEmpty() || types.isEmpty()) return null;
-        for (char c : materials.toCharArray()) {
-            if (!MATERIAL_ITEMS.containsKey(c)) return null;
-        }
-        for (char c : types.toCharArray()) {
-            if (!TYPE_ALPHABET.containsKey(c)) return null;
+        if (!consistsOf(materials, MATERIAL_ITEMS.keySet()) || !consistsOf(types, TYPE_ALPHABET.keySet())) {
+            return List.of();
         }
 
         List<NamedVariant> variants = new ArrayList<>();
@@ -228,7 +260,7 @@ public final class EquipmentAssetParser {
             EquipmentSlot slot = TYPE_ALPHABET.get(typeChar);
             if (typeChar == ELYTRA_TYPE_CODE) {
                 variants.add(new NamedVariant(slot, Items.ELYTRA));
-                continue; // у элитры нет материальных вариантов
+                continue; // an elytra has no material variants
             }
             for (char materialChar : materials.toCharArray()) {
                 variants.add(new NamedVariant(slot, MATERIAL_ITEMS.get(materialChar).get(slot)));
@@ -237,24 +269,33 @@ public final class EquipmentAssetParser {
         return variants;
     }
 
+    private boolean consistsOf(String value, Set<Character> alphabet) {
+        if (value.isEmpty()) {
+            return false;
+        }
+        for (char c : value.toCharArray()) {
+            if (!alphabet.contains(c)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /**
-     * Убирает суффикс {@code _materials_types} из пути ассета, оставляя
-     * только "чистое" имя — для отображения в названии предмета (без
-     * namespace, без материала и типа), аналогично тому, как
-     * {@link net.dvmn2.resourcemanager.client.scanner.handler.CustomModelDataVariantHandler}
-     * показывает только вариант, а не полный путь.
+     * Removes the {@code _materials_types} suffix from the asset path, leaving the plain name for the
+     * item title (no namespace, material or type).
      */
     private String baseName(Identifier assetId) {
         String[] parts = assetId.getPath().split("_");
-        return String.join("_", Arrays.copyOf(parts, parts.length - 2));
+        return String.join("_", Arrays.copyOf(parts, parts.length - SUFFIX_SEGMENTS));
     }
 
-    private void registerVariant(Identifier assetId, EquipmentSlot slot, Item baseItem, String packName) {
-        RegistryKey<EquipmentAsset> assetKey =
-                RegistryKey.of(EquipmentAssetKeys.REGISTRY_KEY, assetId);
+    private void registerVariant(Identifier assetId, NamedVariant variant, String packName) {
+        EquipmentSlot slot = variant.slot();
+        Item baseItem = variant.baseItem();
 
-        EquippableComponent.Builder builder =
-                EquippableComponent.builder(slot).model(assetKey);
+        RegistryKey<EquipmentAsset> assetKey = RegistryKey.of(EquipmentAssetKeys.REGISTRY_KEY, assetId);
+        EquippableComponent.Builder builder = EquippableComponent.builder(slot).model(assetKey);
 
         RegistryEntry<SoundEvent> equipSound = resolveEquipSound(assetId, baseItem);
         if (equipSound != null) {
@@ -262,40 +303,34 @@ public final class EquipmentAssetParser {
         }
 
         ItemStack stack = new ItemStack(baseItem);
-
-        NbtCompound customData = new NbtCompound();
-        customData.putString("pack_name", packName);
-        stack.set(DataComponentTypes.CUSTOM_DATA, NbtComponent.of(customData));
-
+        ResourcePackUtils.tagWithPack(stack, packName);
         stack.set(DataComponentTypes.EQUIPPABLE, builder.build());
 
-        // Поиск иконки — по ПОЛНОМУ имени ассета (с суффиксом materials_types),
-        // чтобы разным типам одного и того же ассета можно было положить в
-        // items/ разные иконки с такими же суффиксами.
+        // The icon is searched by the FULL asset name (with the materials_types suffix), so different
+        // types of one asset can have different icons in items/ with the same suffixes.
         Identifier icon = matchIcon(assetId, slot);
         if (icon != null) {
             stack.set(DataComponentTypes.ITEM_MODEL, icon);
-            usedIconIds.add(icon); // забираем иконку из вкладки item_model
+            usedIconIds.add(icon);
         }
 
-        // Формат имени — как у CustomModelDataVariantHandler: "<ванильное
-        // имя базового предмета> [<имя ассета без namespace/материала/типа>]".
-        stack.set(
-                DataComponentTypes.CUSTOM_NAME,
-                Text.literal(baseItem.getName().getString() + " [" + baseName(assetId) + "]")
-                        .styled(style -> style.withItalic(false))
-        );
+        // Title format matches CustomModelDataVariantHandler: "<base item name> [<asset name>]".
+        stack.set(DataComponentTypes.CUSTOM_NAME, Text.empty()
+                .append(baseItem.getName())
+                .append(Text.literal(" [" + baseName(assetId) + "]"))
+                .styled(style -> style.withItalic(false)));
 
-        ScannedItemsRegistry.EQUIPPABLE_ENTRIES.add(stack);
+        ScannedItemsState.add(Category.EQUIPPABLE, stack);
     }
 
     /**
-     * Звук надевания: если в подключённых паках есть {@code sounds.json} с
-     * ключом, равным ПОЛНОМУ имени ассета (например {@code anarch_i_c}),
-     * используется он — через "прямую" (не обязательно зарегистрированную)
-     * ссылку на звуковое событие. Иначе используется звук надевания
-     * реального базового предмета ({@code baseItem}).
+     * Picks the equip sound: the {@code sounds.json} key equal to the FULL asset name (for example
+     * {@code anarch_i_c}) if one exists, referenced directly (it need not be registered); otherwise the
+     * equip sound of the real base item.
+     *
+     * @return the sound, or {@code null} if the base item has no equippable component
      */
+    @Nullable
     private RegistryEntry<SoundEvent> resolveEquipSound(Identifier assetId, Item baseItem) {
         if (knownSoundEventIds.contains(assetId)) {
             return RegistryEntry.of(SoundEvent.of(assetId));
@@ -306,13 +341,13 @@ public final class EquipmentAssetParser {
     }
 
     /**
-     * Ищет среди уже отсканированных записей вкладки {@code item_model}
-     * (того же namespace, что и asset_id) подходящую кастомную иконку —
-     * сначала по точному совпадению полного имени ассета (с суффиксом),
-     * а если такого нет — по вхождению имени ассета И ключевого слова
-     * слота. Если ничего не подошло — возвращает {@code null}, и предмет
-     * останется с ванильной иконкой base item'а.
+     * Looks for a custom icon among the already scanned {@code item_model} entries of the same namespace:
+     * first an exact match of the full asset name, then a model whose path contains both the asset name and
+     * the slot keyword, and finally a model whose path contains only the asset name, if exactly one does.
+     *
+     * @return the icon id, or {@code null} to keep the vanilla icon of the base item
      */
+    @Nullable
     private Identifier matchIcon(Identifier assetId, EquipmentSlot slot) {
         String namespace = assetId.getNamespace();
         String assetName = assetId.getPath().toLowerCase(Locale.ROOT);
@@ -323,17 +358,20 @@ public final class EquipmentAssetParser {
         Identifier byNameOnly = null;
         int nameOnlyMatches = 0;
 
-        for (ItemStack stack : ScannedItemsRegistry.ITEM_MODEL_ENTRIES) {
+        for (ItemStack stack : ScannedItemsState.entries(Category.ITEM_MODEL)) {
             Identifier modelId = stack.get(DataComponentTypes.ITEM_MODEL);
-            if (modelId == null || !modelId.getNamespace().equals(namespace)) continue;
+            if (modelId == null || !modelId.getNamespace().equals(namespace)) {
+                continue;
+            }
 
             String modelPath = modelId.getPath().toLowerCase(Locale.ROOT);
-
             if (modelPath.equals(assetName)) {
                 exactMatch = modelId;
                 continue;
             }
-            if (!modelPath.contains(assetName)) continue;
+            if (!modelPath.contains(assetName)) {
+                continue;
+            }
 
             nameOnlyMatches++;
             byNameOnly = modelId;
@@ -342,25 +380,12 @@ public final class EquipmentAssetParser {
             }
         }
 
-        if (exactMatch != null) return exactMatch;
-        if (byNameAndSlot != null) return byNameAndSlot;
+        if (exactMatch != null) {
+            return exactMatch;
+        }
+        if (byNameAndSlot != null) {
+            return byNameAndSlot;
+        }
         return nameOnlyMatches == 1 ? byNameOnly : null;
-    }
-
-    /**
-     * Превращает путь ресурса {@code "equipment/foo.json"} в asset_id {@code "ns:foo"}.
-     */
-    private Identifier toAssetId(Identifier resourceId) {
-        String path = resourceId.getPath();
-        if (!path.endsWith(JSON_EXTENSION)) return null;
-
-        String withoutExtension = path.substring(0, path.length() - JSON_EXTENSION.length());
-        if (!withoutExtension.startsWith(EQUIPMENT_DIR_PREFIX)) return null;
-
-        String assetPath = withoutExtension.substring(EQUIPMENT_DIR_PREFIX.length());
-        if (assetPath.startsWith("/")) assetPath = assetPath.substring(1);
-        if (assetPath.isEmpty()) return null;
-
-        return Identifier.of(resourceId.getNamespace(), assetPath);
     }
 }

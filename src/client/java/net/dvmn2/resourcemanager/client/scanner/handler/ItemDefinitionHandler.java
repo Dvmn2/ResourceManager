@@ -5,26 +5,23 @@ import net.minecraft.resource.Resource;
 import net.minecraft.util.Identifier;
 
 /**
- * Общий контракт для обработчиков одного варианта содержимого поля
- * {@code "model"} в item-definition JSON. Каждая реализация отвечает за
- * один из трёх типов записей, которые мод показывает во вкладках
- * творческого инвентаря.
+ * Handles one shape of the {@code "model"} object of an item definition JSON.
+ * <p>
+ * Each implementation produces the entries of one creative inventory tab. Used on the client thread.
  */
 public interface ItemDefinitionHandler {
 
     /**
-     * Соответствует ли форма JSON-объекта {@code "model"} этому обработчику.
+     * Returns whether the shape of the {@code "model"} object belongs to this handler.
      */
     boolean matches(JsonObject model);
 
     /**
-     * Обрабатывает совпавший объект {@code "model"}: извлекает нужные
-     * данные и, при необходимости, добавляет новую запись в
-     * соответствующий список {@link net.dvmn2.resourcemanager.client.registry.ScannedItemsRegistry}.
+     * Extracts entries from a matching {@code "model"} object and adds them to the scan state.
      *
-     * @param itemId   идентификатор базового предмета (вычислен из пути файла в "items/")
-     * @param model    JSON-объект поля {@code "model"}
-     * @param resource ресурс, из которого был прочитан файл (нужен для packId)
+     * @param itemId   id of the base item, derived from the file path under {@code items/}
+     * @param model    the {@code "model"} object
+     * @param resource the resource the file was read from (its pack id is used for duplicate detection)
      */
     void handle(Identifier itemId, JsonObject model, Resource resource);
 }
