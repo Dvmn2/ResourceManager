@@ -55,7 +55,7 @@ public final class ItemDefinitionParser {
 
         int unreadable = 0;
         for (Resource resource : resources) {
-            if (!tryParse(itemId, resource)) {
+            if (tryParse(itemId, resource) == ParseResult.UNREADABLE) {
                 unreadable++;
             }
         }
@@ -63,31 +63,33 @@ public final class ItemDefinitionParser {
     }
 
     /**
-     * @return {@code false} if the resource could not be read or had an unexpected structure
+     * Parses one item definition and hands its {@code "model"} object to the first matching handler.
+     *
+     * @return {@link ParseResult#UNREADABLE} if the resource could not be read or had an unexpected structure
      */
-    private boolean tryParse(Identifier itemId, Resource resource) {
+    private ParseResult tryParse(Identifier itemId, Resource resource) {
         try (InputStream inputStream = resource.getInputStream();
              InputStreamReader reader = new InputStreamReader(inputStream, StandardCharsets.UTF_8)) {
 
             JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
             JsonElement model = root.get(KEY_MODEL);
             if (model == null || !model.isJsonObject()) {
-                return true; // a valid file without a model object: nothing to list
+                return ParseResult.OK; // a valid file without a model object: nothing to list
             }
 
             for (ItemDefinitionHandler handler : handlers) {
-                if (handler.matches(model.getAsJsonObject())) {
+                if (handler.canHandle(model.getAsJsonObject())) {
                     handler.handle(itemId, model.getAsJsonObject(), resource);
                     break;
                 }
             }
-            return true;
+            return ParseResult.OK;
         } catch (IOException | RuntimeException ex) {
             // Boundary with third-party data: resource packs may ship invalid or unexpectedly structured
             // JSON (Gson and the handlers throw unchecked exceptions for that). One bad file must not
             // abort the whole reload, so it is skipped, counted and logged.
             LOGGER.debug("Skipping unreadable item definition {} from pack {}", itemId, resource.getPackId(), ex);
-            return false;
+            return ParseResult.UNREADABLE;
         }
     }
 }

@@ -24,7 +24,7 @@ public final class JsonUtils {
      *
      * @return {@code false} when the key is missing or is not a primitive
      */
-    public static boolean stringEndsWith(JsonObject object, String key, String suffix) {
+    public static boolean hasStringEndingWith(JsonObject object, String key, String suffix) {
         JsonElement element = object.get(key);
         return element != null && element.isJsonPrimitive() && element.getAsString().endsWith(suffix);
     }

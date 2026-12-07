@@ -14,7 +14,7 @@ public interface ItemDefinitionHandler {
     /**
      * Returns whether the shape of the {@code "model"} object belongs to this handler.
      */
-    boolean matches(JsonObject model);
+    boolean canHandle(JsonObject model);
 
     /**
      * Extracts entries from a matching {@code "model"} object and adds them to the scan state.

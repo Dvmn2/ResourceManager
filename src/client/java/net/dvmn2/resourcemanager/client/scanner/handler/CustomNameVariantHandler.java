@@ -20,15 +20,16 @@ import java.util.List;
  * Handles {@code select} models that switch on the {@code minecraft:custom_name} component.
  * <p>
  * Resource packs use this to change an item's look by the name given in an anvil. Every name of every case
- * becomes its own preview item with that name already set; the tab is {@code custom_name}.
+ * becomes its own preview item with that name already set; the tab is {@code custom_name}. Used on the client
+ * thread.
  */
 public final class CustomNameVariantHandler implements ItemDefinitionHandler {
 
     @Override
-    public boolean matches(JsonObject model) {
-        return JsonUtils.stringEndsWith(model, "type", "select")
-                && JsonUtils.stringEndsWith(model, "property", "component")
-                && JsonUtils.stringEndsWith(model, "component", "custom_name")
+    public boolean canHandle(JsonObject model) {
+        return JsonUtils.hasStringEndingWith(model, "type", "select")
+                && JsonUtils.hasStringEndingWith(model, "property", "component")
+                && JsonUtils.hasStringEndingWith(model, "component", "custom_name")
                 && JsonUtils.hasCases(model);
     }
 
@@ -46,9 +47,10 @@ public final class CustomNameVariantHandler implements ItemDefinitionHandler {
 
     private void registerVariant(Identifier itemId, Item baseItem, List<String> names, Resource resource) {
         String uniqueKey = resource.getPackId() + ":" + itemId + ":" + names.getFirst();
-        if (!ScannedItemsState.markSeen(Category.CUSTOM_NAME, uniqueKey)) {
+        if (ScannedItemsState.hasSeen(Category.CUSTOM_NAME, uniqueKey)) {
             return;
         }
+        ScannedItemsState.markSeen(Category.CUSTOM_NAME, uniqueKey);
 
         // Every synonym gets its own item: the player must type the exact string in the anvil,
         // so showing each one lists all names that work.

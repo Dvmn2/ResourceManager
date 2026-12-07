@@ -15,16 +15,6 @@ test them without digging through pack files.
 - Items from the tabs carry the name of their pack in their data, so you can tell which pack they come from.
 - Empty tabs show a short note instead of staying blank.
 
-### Armor naming
-
-Armor is recognised by the file name of its equipment asset: `name_materials_types`.
-
-- Materials: `l` leather, `m` chainmail, `c` copper, `i` iron, `g` gold, `d` diamond, `n` netherite.
-- Types: `h` helmet, `c` chestplate, `l` leggings, `b` boots, `e` elytra.
-
-For example `anarch_i_c` is an iron chestplate, and `chaps_lig_hl` gives leather, iron and gold helmets and
-leggings. Armor with other names is not listed.
-
 ## Requirements
 
 - Minecraft 1.21.11
@@ -50,7 +40,17 @@ None.
 ## Controls
 
 Open the creative inventory. The four tabs appear next to the normal ones. Take an item with a click like any
-other creative item. After you change resource packs the tabs update on their own.
+other creative item. After you change resource packs the tabs and the search box update on their own.
+
+## Armor naming
+
+Armor is recognised by the file name of its equipment asset: `name_materials_types`.
+
+- Materials: `l` leather, `m` chainmail, `c` copper, `i` iron, `g` gold, `d` diamond, `n` netherite.
+- Types: `h` helmet, `c` chestplate, `l` leggings, `b` boots, `e` elytra.
+
+For example `anarch_i_c` is an iron chestplate, and `chaps_lig_hl` gives leather, iron and gold helmets and
+leggings. Armor with other names is not listed.
 
 ## Privacy and safety
 
@@ -63,8 +63,6 @@ sent along with the item like any other item data.
 - **A tab is empty.** None of your enabled packs provides that kind of content. Check that the pack is enabled
   and that its item definitions are in the `items` folder.
 - **My armor is missing.** Check the file name of the equipment asset against the scheme above.
-- **The search box shows items of a pack I removed.** Known limitation. Reopen the creative inventory or
-  restart the game.
 - **A pack's items are missing although it is enabled.** The pack may contain a damaged file. It is skipped
   and mentioned in the game log at debug level.
 

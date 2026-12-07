@@ -17,13 +17,14 @@ import net.minecraft.util.Identifier;
  * <p>
  * Each unique definition becomes a paper item with the {@code item_model} component set, so the model of a
  * resource pack can be seen even when no real item uses it; the tab is {@code item_model}. Definitions
- * from the vanilla pack are skipped, otherwise the tab would list about a thousand default items.
+ * from the vanilla pack are skipped, otherwise the tab would list about a thousand default items. Used on the
+ * client thread.
  */
 public final class ItemModelPreviewHandler implements ItemDefinitionHandler {
 
     @Override
-    public boolean matches(JsonObject model) {
-        return JsonUtils.stringEndsWith(model, "type", "model") && model.has("model");
+    public boolean canHandle(JsonObject model) {
+        return JsonUtils.hasStringEndingWith(model, "type", "model") && model.has("model");
     }
 
     @Override
@@ -31,9 +32,10 @@ public final class ItemModelPreviewHandler implements ItemDefinitionHandler {
         if (ResourcePackUtils.isVanilla(resource)) {
             return;
         }
-        if (!ScannedItemsState.markSeen(Category.ITEM_MODEL, itemId.toString())) {
+        if (ScannedItemsState.hasSeen(Category.ITEM_MODEL, itemId.toString())) {
             return;
         }
+        ScannedItemsState.markSeen(Category.ITEM_MODEL, itemId.toString());
 
         // The item_model component must reference the item definition id (assets/<ns>/items/<path>.json),
         // not the model path stored inside that definition. The client looks the definition up by this id;

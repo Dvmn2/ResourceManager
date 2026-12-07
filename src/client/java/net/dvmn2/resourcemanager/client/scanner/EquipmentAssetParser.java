@@ -160,7 +160,7 @@ public final class EquipmentAssetParser {
 
         int unreadable = 0;
         for (Resource resource : resources) {
-            if (!tryParse(assetId, resource)) {
+            if (tryParse(assetId, resource) == ParseResult.UNREADABLE) {
                 unreadable++;
             }
         }
@@ -200,16 +200,18 @@ public final class EquipmentAssetParser {
     }
 
     /**
-     * @return {@code false} if the resource could not be read or had an unexpected structure
+     * Parses one equipment asset and registers a preview item for every variant its file name describes.
+     *
+     * @return {@link ParseResult#UNREADABLE} if the resource could not be read or had an unexpected structure
      */
-    private boolean tryParse(Identifier assetId, Resource resource) {
+    private ParseResult tryParse(Identifier assetId, Resource resource) {
         if (ResourcePackUtils.isVanilla(resource)) {
-            return true; // vanilla armor is not interesting
+            return ParseResult.OK; // vanilla armor is not interesting
         }
 
         List<NamedVariant> variants = parseNamingConvention(assetId);
         if (variants.isEmpty()) {
-            return true; // the name does not follow the scheme
+            return ParseResult.OK; // the name does not follow the scheme
         }
 
         try (InputStream inputStream = resource.getInputStream();
@@ -217,23 +219,24 @@ public final class EquipmentAssetParser {
 
             JsonObject root = JsonParser.parseReader(reader).getAsJsonObject();
             if (!root.has(KEY_LAYERS)) {
-                return true; // does not look like an equipment asset
+                return ParseResult.OK; // does not look like an equipment asset
             }
 
             String uniqueKey = resource.getPackId() + ":" + assetId;
-            if (!ScannedItemsState.markSeen(Category.EQUIPPABLE, uniqueKey)) {
-                return true; // already added
+            if (ScannedItemsState.hasSeen(Category.EQUIPPABLE, uniqueKey)) {
+                return ParseResult.OK; // already added
             }
+            ScannedItemsState.markSeen(Category.EQUIPPABLE, uniqueKey);
 
             String packName = ResourcePackUtils.displayName(resource);
             for (NamedVariant variant : variants) {
                 registerVariant(assetId, variant, packName);
             }
-            return true;
+            return ParseResult.OK;
         } catch (IOException | RuntimeException ex) {
             // Same boundary as in ItemDefinitionParser: skip, count and log the bad file.
             LOGGER.debug("Skipping unreadable equipment asset {} from pack {}", assetId, resource.getPackId(), ex);
-            return false;
+            return ParseResult.UNREADABLE;
         }
     }
 
@@ -251,7 +254,7 @@ public final class EquipmentAssetParser {
 
         String materials = parts[parts.length - 2];
         String types = parts[parts.length - 1];
-        if (!consistsOf(materials, MATERIAL_ITEMS.keySet()) || !consistsOf(types, TYPE_ALPHABET.keySet())) {
+        if (!isMadeOf(materials, MATERIAL_ITEMS.keySet()) || !isMadeOf(types, TYPE_ALPHABET.keySet())) {
             return List.of();
         }
 
@@ -269,7 +272,7 @@ public final class EquipmentAssetParser {
         return variants;
     }
 
-    private boolean consistsOf(String value, Set<Character> alphabet) {
+    private boolean isMadeOf(String value, Set<Character> alphabet) {
         if (value.isEmpty()) {
             return false;
         }

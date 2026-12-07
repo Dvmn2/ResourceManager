@@ -8,6 +8,7 @@ import net.dvmn2.resourcemanager.client.util.ResourcePackUtils;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
 import net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.item.ItemGroup;
 import net.minecraft.resource.Resource;
 import net.minecraft.resource.ResourceManager;
@@ -100,21 +101,24 @@ public final class ResourcePackModelScanner implements SimpleSynchronousResource
     }
 
     /**
-     * If the player is already in a world, rebuilds all tabs right away so new items show up without
-     * rejoining.
+     * If the player is already in a world, rebuilds all tabs and the creative search index right away so new
+     * items show up without rejoining.
      */
     private void refreshOpenInventoryIfNeeded() {
         MinecraftClient client = MinecraftClient.getInstance();
-        if (client.world == null || client.player == null || client.player.networkHandler == null) {
+        ClientPlayerEntity player = client.player;
+        if (client.world == null || player == null || player.networkHandler == null) {
             return;
         }
 
+        // The same flag the creative screen computes, so the context matches the one the screen would build.
+        boolean showOperatorTab = player.isCreativeLevelTwoOp() && client.options.getOperatorItemsTab().getValue();
         ItemGroup.DisplayContext context = new ItemGroup.DisplayContext(
-                client.player.networkHandler.getEnabledFeatures(),
-                client.options.getOperatorItemsTab().getValue(),
+                player.networkHandler.getEnabledFeatures(),
+                showOperatorTab,
                 client.world.getRegistryManager()
         );
 
-        ModItemGroups.refreshEntries(context);
+        ModItemGroups.refreshEntries(context, player.networkHandler.getSearchManager());
     }
 }

@@ -22,14 +22,14 @@ import java.util.List;
  * component (string index 0).
  * <p>
  * Every case becomes one preview item with the first value of the case already set; the tab is
- * {@code custom_model_data}.
+ * {@code custom_model_data}. Used on the client thread.
  */
 public final class CustomModelDataVariantHandler implements ItemDefinitionHandler {
 
     @Override
-    public boolean matches(JsonObject model) {
-        return JsonUtils.stringEndsWith(model, "type", "select")
-                && JsonUtils.stringEndsWith(model, "property", "custom_model_data")
+    public boolean canHandle(JsonObject model) {
+        return JsonUtils.hasStringEndingWith(model, "type", "select")
+                && JsonUtils.hasStringEndingWith(model, "property", "custom_model_data")
                 && JsonUtils.hasCases(model);
     }
 
@@ -48,9 +48,10 @@ public final class CustomModelDataVariantHandler implements ItemDefinitionHandle
     private void registerVariant(Identifier itemId, Item baseItem, List<String> values, Resource resource) {
         String primaryValue = values.getFirst();
         String uniqueKey = resource.getPackId() + ":" + itemId + ":" + primaryValue;
-        if (!ScannedItemsState.markSeen(Category.CUSTOM_MODEL_DATA, uniqueKey)) {
+        if (ScannedItemsState.hasSeen(Category.CUSTOM_MODEL_DATA, uniqueKey)) {
             return;
         }
+        ScannedItemsState.markSeen(Category.CUSTOM_MODEL_DATA, uniqueKey);
 
         ItemStack stack = new ItemStack(baseItem);
         ResourcePackUtils.tagWithPack(stack, ResourcePackUtils.displayName(resource));

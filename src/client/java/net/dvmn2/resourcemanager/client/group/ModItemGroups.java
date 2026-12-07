@@ -4,6 +4,7 @@ import net.dvmn2.resourcemanager.client.state.ScannedItemsState;
 import net.dvmn2.resourcemanager.client.state.ScannedItemsState.Category;
 import net.dvmn2.resourcemanager.client.util.ModConstants;
 import net.fabricmc.fabric.api.itemgroup.v1.FabricItemGroup;
+import net.minecraft.client.search.SearchManager;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemGroup;
@@ -64,16 +65,22 @@ public final class ModItemGroups {
     }
 
     /**
-     * Rebuilds the content of all tabs.
+     * Rebuilds the content of all tabs and the index behind the creative search box.
      * <p>
      * Needed when resources are reloaded while the player is already in a world; otherwise new items would
      * appear only after the creative inventory is opened again. The vanilla search tab is updated last: it
      * does not scan items itself but copies the entries of all other tabs at the moment of its own update,
      * so updating it earlier leaves ghost entries of a removed pack in the search results.
+     * <p>
+     * The search box does not read the tabs. It queries the indexes of the {@link SearchManager}, which keep
+     * the item list they were built from. Vanilla rebuilds them only when the creative screen sees a changed
+     * display context, and a resource reload does not change it. So the indexes are rebuilt here from the
+     * refreshed search tab, the same way {@code CreativeInventoryScreen} does it.
      *
-     * @param context display context of the current world
+     * @param context       display context of the current world
+     * @param searchManager search indexes of the current connection
      */
-    public static void refreshEntries(ItemGroup.DisplayContext context) {
+    public static void refreshEntries(ItemGroup.DisplayContext context, SearchManager searchManager) {
         for (Category category : Category.values()) {
             ItemGroup group = Registries.ITEM_GROUP.get(KEYS.get(category));
             if (group != null) {
@@ -81,19 +88,12 @@ public final class ModItemGroups {
             }
         }
 
-        ItemGroup searchGroup = Registries.ITEM_GROUP.get(ItemGroups.SEARCH);
-        if (searchGroup != null) {
-            searchGroup.updateEntries(context);
-        }
+        ItemGroup searchGroup = ItemGroups.getSearchGroup();
+        searchGroup.updateEntries(context);
 
-        // Known limitation: this call is meant to rebuild the index behind the creative search box
-        // (MinecraftClient#getSearchManager()), but in practice the index keeps stale entries. A possible
-        // fix is a mixin into SearchManager that forces re-indexing after the tabs above are updated.
-        ItemGroups.updateDisplayContext(
-                context.enabledFeatures(),
-                context.hasPermissions(),
-                context.lookup()
-        );
+        List<ItemStack> searchStacks = List.copyOf(searchGroup.getDisplayStacks());
+        searchManager.addItemTooltipReloader(context.lookup(), searchStacks);
+        searchManager.addItemTagReloader(searchStacks);
     }
 
     private static Item iconOf(Category category) {

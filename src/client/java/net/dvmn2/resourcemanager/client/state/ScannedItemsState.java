@@ -15,11 +15,17 @@ import java.util.function.Predicate;
  * Results of the last resource pack scan, one list per creative inventory tab.
  * <p>
  * All lists are rebuilt on every client resource reload (see {@link #clear()}). The data comes from the
- * player's own resource packs, not from a server, so it is intentionally not cleared on disconnect.
+ * player's own resource packs, not from a server, so it is intentionally not cleared on disconnect: it is
+ * built only by a resource reload, and clearing it would leave the tabs empty in the next world.
  * <p>
  * Threading: the client thread only. The scanner fills the lists there and the creative tabs read them there.
  */
 public final class ScannedItemsState {
+
+    private static final Map<Category, List<ItemStack>> ENTRIES = new EnumMap<>(Category.class);
+
+    /** Keys of entries already added during the current scan; prevents duplicates. */
+    private static final Map<Category, Set<String>> SEEN = new EnumMap<>(Category.class);
 
     /** Creative inventory tabs of the mod, in display order. */
     public enum Category {
@@ -39,11 +45,6 @@ public final class ScannedItemsState {
             return id;
         }
     }
-
-    private static final Map<Category, List<ItemStack>> ENTRIES = new EnumMap<>(Category.class);
-
-    /** Keys of entries already added during the current scan; prevents duplicates. */
-    private static final Map<Category, Set<String>> SEEN = new EnumMap<>(Category.class);
 
     static {
         for (Category category : Category.values()) {
@@ -85,11 +86,17 @@ public final class ScannedItemsState {
     }
 
     /**
-     * Registers a duplicate-detection key for a tab.
-     *
-     * @return {@code true} if the key was not seen in the current scan
+     * Returns whether the duplicate-detection key was already marked for a tab in the current scan.
      */
-    public static boolean markSeen(Category category, String uniqueKey) {
-        return SEEN.get(category).add(uniqueKey);
+    public static boolean hasSeen(Category category, String uniqueKey) {
+        return SEEN.get(category).contains(uniqueKey);
+    }
+
+    /**
+     * Marks a duplicate-detection key for a tab, so {@link #hasSeen} returns {@code true} for it until the
+     * next {@link #clear()}.
+     */
+    public static void markSeen(Category category, String uniqueKey) {
+        SEEN.get(category).add(uniqueKey);
     }
 }

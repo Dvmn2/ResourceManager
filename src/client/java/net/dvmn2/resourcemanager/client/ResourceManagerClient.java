@@ -12,6 +12,7 @@ import net.fabricmc.api.ClientModInitializer;
  * inventory tabs. It has no gameplay logic and does not talk to servers.
  * <p>
  * This class only registers; the work happens in {@link ModItemGroups} and {@link ResourcePackModelScanner}.
+ * Runs once on the client thread while the game starts.
  */
 public final class ResourceManagerClient implements ClientModInitializer {
 
