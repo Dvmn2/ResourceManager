@@ -43,15 +43,9 @@ public final class ItemModelPreviewHandler implements ItemDefinitionHandler {
         ItemStack stack = new ItemStack(Items.PAPER);
         ResourcePackUtils.tagWithPack(stack, ResourcePackUtils.displayName(resource));
         stack.set(DataComponentTypes.ITEM_MODEL, itemId);
-        stack.set(DataComponentTypes.CUSTOM_NAME,
-                Text.literal(fileNameOf(itemId).replace('_', ' ')).styled(style -> style.withItalic(false)));
+        stack.set(DataComponentTypes.CUSTOM_NAME, Text.literal(ResourcePackUtils.fileNameOf(itemId).replace('_', ' '))
+                .styled(style -> style.withItalic(false)));
 
         ScannedItemsState.add(Category.ITEM_MODEL, stack);
-    }
-
-    private String fileNameOf(Identifier id) {
-        String path = id.getPath();
-        int slash = path.lastIndexOf('/');
-        return slash >= 0 ? path.substring(slash + 1) : path;
     }
 }

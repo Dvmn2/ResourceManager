@@ -9,7 +9,8 @@ import net.fabricmc.api.ClientModInitializer;
  * <p>
  * The mod is a debugging aid: it scans the installed resource packs and lists what they provide
  * (item models, custom model data variants, custom name variants, armor variants) in four creative
- * inventory tabs. It has no gameplay logic and does not talk to servers.
+ * inventory tabs, plus tabs that the packs define themselves. It has no gameplay logic and does not talk to
+ * servers.
  * <p>
  * This class only registers; the work happens in {@link ModItemGroups} and {@link ResourcePackModelScanner}.
  * Runs once on the client thread while the game starts.

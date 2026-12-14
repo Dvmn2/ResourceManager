@@ -1,8 +1,8 @@
 # ResourceManager
 
 See everything your resource packs change, right in the creative inventory. ResourceManager lists custom item
-models, custom model data variants, renamed items and custom armor in four dedicated tabs, so you can find and
-test them without digging through pack files.
+models, custom model data variants, renamed items and custom armor in four dedicated tabs, and lets packs add
+tabs of their own, so you can find and test them without digging through pack files.
 
 ## Features
 
@@ -11,6 +11,7 @@ test them without digging through pack files.
   item.
 - **Custom Name** tab: every item name a pack reacts to, already applied to the item.
 - **Equippable** tab: custom armor and elytra from your packs, ready to wear.
+- **Pack groups**: up to sixteen more tabs that a pack defines, each with its own title, icon and armor.
 - Updates when you change resource packs, even while you are in a world.
 - Items from the tabs carry the name of their pack in their data, so you can tell which pack they come from.
 - Empty tabs show a short note instead of staying blank.
@@ -39,18 +40,57 @@ None.
 
 ## Controls
 
-Open the creative inventory. The four tabs appear next to the normal ones. Take an item with a click like any
+Open the creative inventory. The four tabs, and the group tabs if a pack defines any, appear next to the normal
+ones. Take an item with a click like any
 other creative item. After you change resource packs the tabs and the search box update on their own.
 
-## Armor naming
+## Armor files
 
-Armor is recognised by the file name of its equipment asset: `name_materials_types`.
+The mod lists armor only from the `resourcemanager` namespace of your packs. An armor file lies at
+`assets/resourcemanager/equipment/<name>.json`; folders inside `equipment` are allowed and have no meaning.
 
-- Materials: `l` leather, `m` chainmail, `c` copper, `i` iron, `g` gold, `d` diamond, `n` netherite.
-- Types: `h` helmet, `c` chestplate, `l` leggings, `b` boots, `e` elytra.
+The type and the material go into the file itself, in an extra block next to the normal `layers`. The game
+ignores it:
 
-For example `anarch_i_c` is an iron chestplate, and `chaps_lig_hl` gives leather, iron and gold helmets and
-leggings. Armor with other names is not listed.
+```json
+{
+  "resourcemanager": {
+    "type": ["helmet", "leggings"],
+    "material": ["leather", "iron"]
+  },
+  "layers": {}
+}
+```
+
+- Types: `helmet`, `chestplate`, `leggings`, `boots`, `elytra`. Give one or a list.
+- Materials: `leather`, `chainmail`, `copper`, `iron`, `gold`, `diamond`, `netherite`. Give one or a list. An
+  elytra needs no material.
+- Every pair of type and material becomes its own item in the tab.
+- The armor model in the game is `resourcemanager:<name>`, for example `resourcemanager:anarch`.
+- A custom icon: add an item definition with the same path, `assets/resourcemanager/items/<name>.json`.
+- A custom equip sound: add a key with the path, for example `anarch`, to
+  `assets/resourcemanager/sounds.json`.
+
+## Group tabs
+
+A file at `assets/resourcemanager/groups/<id>.json` adds a creative tab:
+
+```json
+{
+  "name": "Anarch armor",
+  "icon": "minecraft:iron_chestplate",
+  "items": ["resourcemanager:anarch", "resourcemanager:steel"]
+}
+```
+
+| Key | Required | Description |
+|---|---|---|
+| `name` | yes | Title of the tab |
+| `icon` | no | Item or item definition id shown as the icon; `minecraft:paper` by default |
+| `items` | yes | Armor ids; every type and material of each armor goes into the tab |
+
+Up to sixteen group tabs are shown, in the order of the file names. If two packs have the same file, the pack
+higher in the list wins.
 
 ## Privacy and safety
 
@@ -62,7 +102,10 @@ sent along with the item like any other item data.
 
 - **A tab is empty.** None of your enabled packs provides that kind of content. Check that the pack is enabled
   and that its item definitions are in the `items` folder.
-- **My armor is missing.** Check the file name of the equipment asset against the scheme above.
+- **My armor is missing.** Check that the file lies in the `resourcemanager` namespace and names a valid type and
+  material. A broken file is reported in the game log as a warning.
+- **My group tab is missing.** Check the game log: groups with no name, no known armor ids or more than sixteen
+  groups are reported as warnings.
 - **A pack's items are missing although it is enabled.** The pack may contain a damaged file. It is skipped
   and mentioned in the game log at debug level.
 

@@ -60,6 +60,15 @@ public final class ResourcePackUtils {
     }
 
     /**
+     * Returns the last path segment of an id, for example {@code "foo"} for {@code ns:boots/foo}.
+     */
+    public static String fileNameOf(Identifier id) {
+        String path = id.getPath();
+        int slash = path.lastIndexOf('/');
+        return slash >= 0 ? path.substring(slash + 1) : path;
+    }
+
+    /**
      * Converts a resource path such as {@code "items/foo/bar.json"} with root {@code "items"}
      * into the logical id {@code "ns:foo/bar"}.
      *

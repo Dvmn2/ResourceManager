@@ -25,7 +25,8 @@ import java.util.Map;
 
 /**
  * Registers the four creative inventory tabs that show the scan results
- * ({@code item_model}, {@code custom_model_data}, {@code custom_name}, {@code equippable}).
+ * ({@code item_model}, {@code custom_model_data}, {@code custom_name}, {@code equippable}), and the pool of
+ * tabs for custom groups, see {@link CustomGroupTabs}.
  * <p>
  * A tab with no entries shows a single placeholder item, so it is clear that the mod works and the tab
  * is merely empty.
@@ -62,6 +63,9 @@ public final class ModItemGroups {
                     .entries((context, entries) -> addEntriesOrPlaceholder(category, entries))
                     .build());
         }
+
+        // Last: registration order is the tab order, and the group tabs follow the four fixed ones.
+        CustomGroupTabs.registerAll();
     }
 
     /**
@@ -87,6 +91,8 @@ public final class ModItemGroups {
                 group.updateEntries(context);
             }
         }
+
+        CustomGroupTabs.refreshEntries(context);
 
         ItemGroup searchGroup = ItemGroups.getSearchGroup();
         searchGroup.updateEntries(context);

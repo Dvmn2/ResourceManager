@@ -3,7 +3,8 @@ package net.dvmn2.resourcemanager.client.scanner;
 /**
  * Outcome of parsing one resource of a resource pack.
  * <p>
- * Shared by {@link ItemDefinitionParser} and {@link EquipmentAssetParser}. Used on the client thread.
+ * Shared by {@link ItemDefinitionParser}, {@link EquipmentAssetParser} and {@link GroupParser}.
+ * Used on the client thread.
  */
 enum ParseResult {
 

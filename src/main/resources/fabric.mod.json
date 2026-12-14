@@ -3,7 +3,7 @@
   "id": "resourcemanager",
   "version": "${version}",
   "name": "ResourceManager",
-  "description": "Lists every item model, custom model data, custom name and armor variant from your resource packs in creative inventory tabs.",
+  "description": "Lists every item model, custom model data, custom name and armor variant from your resource packs in creative inventory tabs, and shows tabs that packs define.",
   "authors": ["DVMN2"],
   "contact": {},
   "license": "All-Rights-Reserved",
@@ -12,6 +12,12 @@
   "entrypoints": {
     "client": ["net.dvmn2.resourcemanager.client.ResourceManagerClient"]
   },
+  "mixins": [
+    {
+      "config": "resourcemanager.client.mixins.json",
+      "environment": "client"
+    }
+  ],
   "depends": {
     "fabricloader": ">=${loader_version}",
     "fabric-api": "*",
