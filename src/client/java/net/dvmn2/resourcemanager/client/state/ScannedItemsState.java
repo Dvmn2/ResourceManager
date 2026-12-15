@@ -12,11 +12,13 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Predicate;
 
 /**
  * Results of the last resource pack scan: one list per creative inventory tab, an index of the equipment
- * previews by asset id and the custom groups.
+ * previews by asset id, an index of the custom model data and item model previews by model id, and the custom
+ * groups.
  * <p>
  * All lists are rebuilt on every client resource reload (see {@link #clear()}). The data comes from the
  * player's own resource packs, not from a server, so it is intentionally not cleared on disconnect: it is
@@ -34,7 +36,16 @@ public final class ScannedItemsState {
     /** Equipment previews by the id of their asset; lets a group find the items it lists. */
     private static final Map<Identifier, List<ItemStack>> EQUIPMENT_BY_ASSET = new HashMap<>();
 
-    /** Custom groups, sorted by id. */
+    /** Categories whose previews are indexed by model id, in the order a group looks them up. */
+    private static final List<Category> INDEXED_CATEGORIES = List.of(Category.CUSTOM_MODEL_DATA, Category.ITEM_MODEL);
+
+    /** Orders model ids by their text, so a prefix lookup returns previews in a stable order. */
+    private static final Comparator<Identifier> MODEL_ID_ORDER = Comparator.comparing(Identifier::toString);
+
+    /** Previews by the id of the model they show, per category; lets a group find them by id or prefix. */
+    private static final Map<Category, Map<Identifier, List<ItemStack>>> MODEL_INDEX = new EnumMap<>(Category.class);
+
+    /** Custom groups, sorted by order, then by id. */
     private static final List<ScannedGroup> GROUPS = new ArrayList<>();
 
     /** Creative inventory tabs of the mod, in display order. */
@@ -60,6 +71,7 @@ public final class ScannedItemsState {
         for (Category category : Category.values()) {
             ENTRIES.put(category, new ArrayList<>());
             SEEN.put(category, new HashSet<>());
+            MODEL_INDEX.put(category, new TreeMap<>(MODEL_ID_ORDER));
         }
     }
 
@@ -72,6 +84,7 @@ public final class ScannedItemsState {
     public static void clear() {
         ENTRIES.values().forEach(List::clear);
         SEEN.values().forEach(Set::clear);
+        MODEL_INDEX.values().forEach(Map::clear);
         EQUIPMENT_BY_ASSET.clear();
         GROUPS.clear();
     }
@@ -91,6 +104,16 @@ public final class ScannedItemsState {
     }
 
     /**
+     * Appends an entry to a tab and indexes it by the id of the model it shows.
+     *
+     * @param modelId id of the model of the entry (for example {@code bmc:custom_model_data/food/banana})
+     */
+    public static void addIndexed(Category category, Identifier modelId, ItemStack stack) {
+        add(category, stack);
+        MODEL_INDEX.get(category).computeIfAbsent(modelId, key -> new ArrayList<>()).add(stack);
+    }
+
+    /**
      * Appends an equipment preview to the {@code equippable} tab and indexes it by the id of its asset.
      */
     public static void addEquipment(Identifier assetId, ItemStack stack) {
@@ -106,25 +129,63 @@ public final class ScannedItemsState {
     }
 
     /**
-     * Adds a custom group; the groups are kept sorted by id.
+     * Returns the {@code custom_model_data} and {@code item_model} previews that show exactly this model, or
+     * an empty list if there are none.
      */
-    public static void addGroup(ScannedGroup group) {
-        GROUPS.add(group);
-        GROUPS.sort(Comparator.comparing((ScannedGroup entry) -> entry.id().toString()));
+    public static List<ItemStack> modelPreviews(Identifier modelId) {
+        List<ItemStack> result = new ArrayList<>();
+        for (Category category : INDEXED_CATEGORIES) {
+            result.addAll(MODEL_INDEX.get(category).getOrDefault(modelId, List.of()));
+        }
+        return result;
     }
 
     /**
-     * Returns a read-only view of the custom groups, sorted by id.
+     * Returns the {@code custom_model_data} and {@code item_model} previews whose model id starts with the
+     * prefix: the same namespace and a path that begins with the path of the prefix. Within a tab the order
+     * is that of the model ids.
+     *
+     * @param prefix namespace and path prefix; an empty path matches the whole namespace
+     */
+    public static List<ItemStack> modelPreviewsUnder(Identifier prefix) {
+        List<ItemStack> result = new ArrayList<>();
+        for (Category category : INDEXED_CATEGORIES) {
+            for (Map.Entry<Identifier, List<ItemStack>> entry : MODEL_INDEX.get(category).entrySet()) {
+                Identifier modelId = entry.getKey();
+                if (modelId.getNamespace().equals(prefix.getNamespace())
+                        && modelId.getPath().startsWith(prefix.getPath())) {
+                    result.addAll(entry.getValue());
+                }
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Adds a custom group; the groups are kept sorted by order, then by id.
+     */
+    public static void addGroup(ScannedGroup group) {
+        GROUPS.add(group);
+        GROUPS.sort(Comparator.comparingInt(ScannedGroup::order)
+                .thenComparing(entry -> entry.id().toString()));
+    }
+
+    /**
+     * Returns a read-only view of the custom groups, sorted by order, then by id.
      */
     public static List<ScannedGroup> groups() {
         return Collections.unmodifiableList(GROUPS);
     }
 
     /**
-     * Removes the entries of a tab that match the predicate.
+     * Removes the entries of a tab that match the predicate, also from the model index of that tab.
      */
     public static void removeIf(Category category, Predicate<ItemStack> filter) {
         ENTRIES.get(category).removeIf(filter);
+
+        Map<Identifier, List<ItemStack>> index = MODEL_INDEX.get(category);
+        index.values().forEach(stacks -> stacks.removeIf(filter));
+        index.values().removeIf(List::isEmpty);
     }
 
     /**

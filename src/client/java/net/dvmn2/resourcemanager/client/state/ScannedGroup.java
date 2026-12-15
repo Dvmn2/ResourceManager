@@ -12,10 +12,11 @@ import java.util.List;
  *
  * @param id     id of the group, derived from the file path
  * @param name   title of the tab
- * @param icon   id of the item model shown as the tab icon (a vanilla item id works)
+ * @param order  sort key: groups are shown by ascending order, then by id
+ * @param icon   icon of the tab
  * @param stacks preview items of the tab, never empty
  */
-public record ScannedGroup(Identifier id, String name, Identifier icon, List<ItemStack> stacks) {
+public record ScannedGroup(Identifier id, String name, int order, GroupIcon icon, List<ItemStack> stacks) {
 
     public ScannedGroup {
         stacks = List.copyOf(stacks);

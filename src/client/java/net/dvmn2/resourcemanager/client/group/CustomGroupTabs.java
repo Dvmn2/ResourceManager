@@ -1,11 +1,13 @@
 package net.dvmn2.resourcemanager.client.group;
 
 import net.dvmn2.resourcemanager.client.mixin.ItemGroupAccessor;
+import net.dvmn2.resourcemanager.client.state.GroupIcon;
 import net.dvmn2.resourcemanager.client.state.ScannedGroup;
 import net.dvmn2.resourcemanager.client.state.ScannedItemsState;
 import net.dvmn2.resourcemanager.client.util.ModConstants;
 import net.fabricmc.fabric.api.itemgroup.v1.FabricItemGroup;
 import net.minecraft.component.DataComponentTypes;
+import net.minecraft.component.type.CustomModelDataComponent;
 import net.minecraft.item.ItemGroup;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
@@ -26,16 +28,16 @@ import java.util.List;
  * <p>
  * The tab registry is closed after the game starts, but the groups are known only after the packs are loaded.
  * So a fixed pool of {@link #POOL_SIZE} tabs is registered up front, and every reload hands the groups out to
- * them in id order: the title is replaced (see {@link ItemGroupAccessor}), the icon is switched and the entries
- * are read from {@link ScannedItemsState}. A tab with no group gets no entries, and the game does not show a
- * tab without entries. Groups beyond the pool are ignored with a warning.
+ * them in the order of {@link ScannedGroup#order()}: the title is replaced (see {@link ItemGroupAccessor}), the
+ * icon is switched and the entries are read from {@link ScannedItemsState}. A tab with no group gets no
+ * entries, and the game does not show a tab without entries. Groups beyond the pool are ignored with a warning.
  * <p>
  * Client thread only.
  */
 public final class CustomGroupTabs {
 
     /** Number of group tabs registered up front; the most groups that can be shown. */
-    public static final int POOL_SIZE = 16;
+    public static final int POOL_SIZE = 256;
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ModConstants.MOD_ID);
 
@@ -82,7 +84,7 @@ public final class CustomGroupTabs {
         for (int slot = 0; slot < Math.min(groups.size(), POOL_SIZE); slot++) {
             ScannedGroup group = groups.get(slot);
             ((ItemGroupAccessor) TABS.get(slot)).resourcemanager$setDisplayName(Text.literal(group.name()));
-            ICONS.get(slot).set(DataComponentTypes.ITEM_MODEL, group.icon());
+            applyIcon(ICONS.get(slot), group.icon());
         }
     }
 
@@ -95,6 +97,22 @@ public final class CustomGroupTabs {
         for (ItemGroup tab : TABS) {
             tab.updateEntries(context);
         }
+    }
+
+    private static void applyIcon(ItemStack target, GroupIcon icon) {
+        target.set(DataComponentTypes.ITEM_MODEL, icon.model());
+
+        String customModelData = icon.customModelData();
+        if (customModelData == null) {
+            target.remove(DataComponentTypes.CUSTOM_MODEL_DATA);
+            return;
+        }
+        target.set(DataComponentTypes.CUSTOM_MODEL_DATA, new CustomModelDataComponent(
+                List.of(),                  // floats
+                List.of(),                  // flags
+                List.of(customModelData),   // strings
+                List.of()                   // colors
+        ));
     }
 
     private static void addEntries(int slot, ItemGroup.Entries target) {

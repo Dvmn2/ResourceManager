@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import net.dvmn2.resourcemanager.client.state.ScannedItemsState;
 import net.dvmn2.resourcemanager.client.state.ScannedItemsState.Category;
 import net.dvmn2.resourcemanager.client.util.JsonUtils;
+import net.dvmn2.resourcemanager.client.util.JsonUtils.SelectCase;
 import net.dvmn2.resourcemanager.client.util.ResourcePackUtils;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.component.type.CustomModelDataComponent;
@@ -22,7 +23,8 @@ import java.util.List;
  * component (string index 0).
  * <p>
  * Every case becomes one preview item with the first value of the case already set; the tab is
- * {@code custom_model_data}. Used on the client thread.
+ * {@code custom_model_data}. The preview is also indexed by the first model of its case, so a group can list
+ * it by model id. Used on the client thread.
  */
 public final class CustomModelDataVariantHandler implements ItemDefinitionHandler {
 
@@ -40,12 +42,13 @@ public final class CustomModelDataVariantHandler implements ItemDefinitionHandle
             return; // no item with this id exists
         }
 
-        for (List<String> values : JsonUtils.readCaseValues(model)) {
-            registerVariant(itemId, baseItem, values, resource);
+        for (SelectCase selectCase : JsonUtils.readCases(model)) {
+            registerVariant(itemId, baseItem, selectCase, resource);
         }
     }
 
-    private void registerVariant(Identifier itemId, Item baseItem, List<String> values, Resource resource) {
+    private void registerVariant(Identifier itemId, Item baseItem, SelectCase selectCase, Resource resource) {
+        List<String> values = selectCase.values();
         String primaryValue = values.getFirst();
         String uniqueKey = resource.getPackId() + ":" + itemId + ":" + primaryValue;
         if (ScannedItemsState.hasSeen(Category.CUSTOM_MODEL_DATA, uniqueKey)) {
@@ -66,6 +69,12 @@ public final class CustomModelDataVariantHandler implements ItemDefinitionHandle
                 .append(Text.literal(" [" + String.join(", ", values) + "]"))
                 .styled(style -> style.withItalic(false)));
 
-        ScannedItemsState.add(Category.CUSTOM_MODEL_DATA, stack);
+        String rawModelId = selectCase.modelId();
+        Identifier modelId = rawModelId == null ? null : Identifier.tryParse(rawModelId);
+        if (modelId == null) {
+            ScannedItemsState.add(Category.CUSTOM_MODEL_DATA, stack);
+        } else {
+            ScannedItemsState.addIndexed(Category.CUSTOM_MODEL_DATA, modelId, stack);
+        }
     }
 }

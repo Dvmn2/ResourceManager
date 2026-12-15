@@ -16,7 +16,7 @@ Companion project: none.
 ## Build and run
 
 ```bash
-./gradlew build        # build/libs/ResourceManager-3.0.0.jar (and the -sources jar)
+./gradlew build        # build/libs/ResourceManager-3.1.0.jar (and the -sources jar)
 ./gradlew runClient    # start a development client
 ```
 
@@ -45,9 +45,9 @@ client
 | `ItemDefinitionParser` | Reads `items/`, hands each `model` object to the first matching handler |
 | `EquipmentAssetParser` | Reads `resourcemanager:equipment/`, builds armor variants from the metadata block |
 | `EquipmentType`, `EquipmentMaterial` | Type id to slot; material id to the four vanilla items |
-| `GroupParser` | Reads `resourcemanager:groups/`, resolves the listed equipment assets |
+| `GroupParser` | Reads `resourcemanager:groups/`, resolves the listed equipment assets, model ids and model id masks |
 | `ItemDefinitionHandler` | Handler contract; one implementation per tab fed from `items/` |
-| `ScannedItemsState`, `ScannedGroup` | The scan results: one list per tab, an equipment index, the groups |
+| `ScannedItemsState`, `ScannedGroup`, `GroupIcon` | The scan results: one list per tab, an equipment index, a model id index, the groups |
 | `JsonUtils`, `ResourcePackUtils`, `ModConstants` | JSON access, pack names and resource paths, shared constants |
 
 Lifecycle: the reload listener runs on the client thread at game start and after every resource reload. It
@@ -70,7 +70,8 @@ None. The mod is client-only and sends and receives no packets.
 The mod reads no files of its own and writes none. It has no configuration. The scan results exist only in
 memory and are rebuilt on every resource reload.
 
-Equipment assets and groups are read only from the `resourcemanager` namespace of the enabled packs.
+Equipment assets and groups are read only from the `resourcemanager` namespace of the enabled packs. The items
+a group lists may come from any namespace.
 
 Equipment asset, `assets/resourcemanager/equipment/<name>.json`, in any subfolder; folders have no meaning
 and only become part of the name. The asset id, and so the `equippable` model, is `resourcemanager:<name>`. The
@@ -95,17 +96,31 @@ Group, `assets/resourcemanager/groups/<id>.json`:
 
 ```json
 {
-  "name": "Anarch armor",
-  "icon": "minecraft:iron_chestplate",
-  "items": ["resourcemanager:anarch", "resourcemanager:steel"]
+  "name": "Food",
+  "order": 100,
+  "icon": { "item": "minecraft:apple", "custom_model_data": "Banana" },
+  "items": ["bmc:custom_model_data/food/*", "resourcemanager:anarch"]
 }
 ```
 
-`name` is required. `icon` is an item model id and defaults to `minecraft:paper`. `items` are equipment asset
-ids; every preview made from them, whatever its type or material, goes into the tab. Unknown ids are skipped
-with a warning, and a group without items is skipped. If several packs have the same group file, the
-highest-priority pack wins. Up to `CustomGroupTabs.POOL_SIZE` groups (16) are shown, in id order; the rest is
-ignored with a warning.
+`name` is required. `order` is an optional integer in `-1000000..1000000`, `0` by default; groups are shown by
+ascending `order`, then by id. `icon` is either an item model id (a string) or an object with `item`, an item
+model id, and an optional `custom_model_data` string; it defaults to `minecraft:paper`. An item model id is
+the id of an item definition (`assets/<ns>/items/<path>.json`), a vanilla item id works.
+
+Each entry of `items` is resolved in this order, and the first rule that finds previews wins:
+
+1. An equipment asset id: every preview made from the asset, whatever its type or material.
+2. A model id: the `custom_model_data` and `item_model` previews that show this model. The model of a
+   `custom_model_data` preview is the first model found in its `select` case (nested `select`,
+   `range_dispatch` and `condition` nodes are searched depth first); the model of an `item_model` preview is
+   the `model` of its definition.
+3. A model id prefix ending with `*`, for example `bmc:custom_model_data/food/*`: all previews whose model id
+   is in that namespace and starts with that path, nested folders included. The result is ordered by model id.
+
+An entry that matches nothing is skipped with a warning, and a group without items is skipped. A preview that
+several entries match is added once. If several packs have the same group file, the highest-priority pack
+wins. Up to `CustomGroupTabs.POOL_SIZE` groups (256) are shown; the rest is ignored with a warning.
 
 Every item taken from a tab carries the name of its pack in the `custom_data` component:
 
@@ -119,7 +134,7 @@ custom_data: { pack_name: "<pack name without file/ prefix and .zip suffix>" }
 | `custom_model_data` | the base item | `custom_model_data` with the first value as a string, `custom_name` |
 | `custom_name` | the base item | `custom_name` with the name from the `select` case |
 | `equippable` | material's vanilla item, or elytra | `equippable` (asset as model), `custom_name`, `item_model` |
-| group | the previews of the listed assets | the same as in `equippable` |
+| group | the previews the listed entries resolve to | the same as in the tab they come from |
 
 ## Conventions and constraints
 
@@ -135,10 +150,15 @@ custom_data: { pack_name: "<pack name without file/ prefix and .zip suffix>" }
   info summary line. Problems in the mod's own formats (no material, unknown asset in a group, no name) are
   logged as warnings.
 - The tab registry is closed after the game starts and the title of a tab is final, while groups are known only
-  after the packs are loaded. Hence the pool of 16 tabs and `ItemGroupAccessor`. A pool tab without a group has
+  after the packs are loaded. Hence the pool of 256 tabs and `ItemGroupAccessor`. A pool tab without a group has
   no entries, and the game does not show a tab without entries.
-- A tab caches its icon, so the icon stack of every pool tab is created once and changed in place; the icon
-  is an `item_model` component on paper.
+- A tab caches its icon, so the icon stack of every pool tab is created once and changed in place. The icon is
+  always a paper stack: `item_model` is set to the icon's item model id, and `custom_model_data` to its string
+  or removed. A stack of another item cannot be swapped in place, and a paper stack renders a vanilla item
+  definition with the components of the stack, so a variant such as a banana on `minecraft:apple` is shown.
+- Previews of the `custom_model_data` and `item_model` tabs are indexed by model id, so a group can find them
+  by id or prefix. The index is rebuilt on every reload and loses the entries that
+  `EquipmentAssetParser` removes from the `item_model` tab.
 - The scan results are not cleared on disconnect, unlike other client state. They come from the player's own
   resource packs, not from a server, and are built only by a resource reload; clearing them would leave the tabs
   empty in the next world.

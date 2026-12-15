@@ -11,7 +11,8 @@ tabs of their own, so you can find and test them without digging through pack fi
   item.
 - **Custom Name** tab: every item name a pack reacts to, already applied to the item.
 - **Equippable** tab: custom armor and elytra from your packs, ready to wear.
-- **Pack groups**: up to sixteen more tabs that a pack defines, each with its own title, icon and armor.
+- **Pack groups**: up to 256 more tabs that a pack defines, each with its own title, icon and items: armor,
+  custom model data variants and item models.
 - Updates when you change resource packs, even while you are in a world.
 - Items from the tabs carry the name of their pack in their data, so you can tell which pack they come from.
 - Empty tabs show a short note instead of staying blank.
@@ -77,20 +78,29 @@ A file at `assets/resourcemanager/groups/<id>.json` adds a creative tab:
 
 ```json
 {
-  "name": "Anarch armor",
-  "icon": "minecraft:iron_chestplate",
-  "items": ["resourcemanager:anarch", "resourcemanager:steel"]
+  "name": "Food",
+  "order": 100,
+  "icon": { "item": "minecraft:apple", "custom_model_data": "Banana" },
+  "items": ["bmc:custom_model_data/food/*", "resourcemanager:anarch"]
 }
 ```
 
 | Key | Required | Description |
 |---|---|---|
 | `name` | yes | Title of the tab |
-| `icon` | no | Item or item definition id shown as the icon; `minecraft:paper` by default |
-| `items` | yes | Armor ids; every type and material of each armor goes into the tab |
+| `order` | no | Whole number from `-1000000` to `1000000`, `0` by default; tabs go from the lowest to the highest, equal numbers by file name |
+| `icon` | no | Either an item id such as `minecraft:iron_chestplate`, or an object with `item` and an optional `custom_model_data` text, which shows that variant of the item; `minecraft:paper` by default |
+| `items` | yes | What goes into the tab, see below |
 
-Up to sixteen group tabs are shown, in the order of the file names. If two packs have the same file, the pack
-higher in the list wins.
+Each entry of `items` is one of these:
+
+- An armor id, for example `resourcemanager:anarch`: every type and material of that armor.
+- A model id, for example `bmc:custom_model_data/food/banana`: the item from the Custom Model Data or Item
+  Models tab that shows this model. The model may be from any namespace.
+- A model id ending with `*`, for example `bmc:custom_model_data/food/*`: every such item whose model id
+  starts with the text before the `*`, including nested folders.
+
+Up to 256 group tabs are shown. If two packs have the same file, the pack higher in the list wins.
 
 ## Privacy and safety
 
@@ -104,8 +114,8 @@ sent along with the item like any other item data.
   and that its item definitions are in the `items` folder.
 - **My armor is missing.** Check that the file lies in the `resourcemanager` namespace and names a valid type and
   material. A broken file is reported in the game log as a warning.
-- **My group tab is missing.** Check the game log: groups with no name, no known armor ids or more than sixteen
-  groups are reported as warnings.
+- **My group tab is missing.** Check the game log: groups with no name, no entry that matches an armor or an
+  item, or more than 256 groups are reported as warnings.
 - **A pack's items are missing although it is enabled.** The pack may contain a damaged file. It is skipped
   and mentioned in the game log at debug level.
 

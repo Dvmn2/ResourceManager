@@ -6,6 +6,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Defensive helpers for reading third-party resource pack JSON.
@@ -16,6 +17,21 @@ public final class JsonUtils {
 
     private static final String KEY_CASES = "cases";
     private static final String KEY_WHEN = "when";
+    private static final String KEY_MODEL = "model";
+
+    /**
+     * One case of a {@code select} model.
+     *
+     * @param values  the {@code when} values of the case, never empty
+     * @param modelId id of the first model the case shows (see {@link #findModelId}), or {@code null} if the
+     *                case shows none
+     */
+    public record SelectCase(List<String> values, @Nullable String modelId) {
+
+        public SelectCase {
+            values = List.copyOf(values);
+        }
+    }
 
     private JsonUtils() {
     }
@@ -57,7 +73,18 @@ public final class JsonUtils {
      * @return one non-empty list of values per usable case, in file order
      */
     public static List<List<String>> readCaseValues(JsonObject model) {
-        List<List<String>> result = new ArrayList<>();
+        return readCases(model).stream().map(SelectCase::values).toList();
+    }
+
+    /**
+     * Reads every case of a {@code select} model: its {@code when} values and the first model it shows.
+     * <p>
+     * Cases without usable {@code when} values are skipped.
+     *
+     * @return one entry per usable case, in file order
+     */
+    public static List<SelectCase> readCases(JsonObject model) {
+        List<SelectCase> result = new ArrayList<>();
         if (!hasCases(model)) {
             return result;
         }
@@ -65,16 +92,56 @@ public final class JsonUtils {
             if (!caseElement.isJsonObject()) {
                 continue;
             }
-            JsonElement when = caseElement.getAsJsonObject().get(KEY_WHEN);
+            JsonObject object = caseElement.getAsJsonObject();
+            JsonElement when = object.get(KEY_WHEN);
             if (when == null) {
                 continue;
             }
             List<String> values = readStringList(when);
             if (!values.isEmpty()) {
-                result.add(values);
+                result.add(new SelectCase(values, findModelId(object.get(KEY_MODEL))));
             }
         }
         return result;
+    }
+
+    /**
+     * Finds the first model id in a (possibly nested) item model: the {@code model} string of the first
+     * {@code minecraft:model} node in file order. Nested {@code select}, {@code range_dispatch} and
+     * {@code condition} nodes are searched depth first.
+     *
+     * @return the model id, or {@code null} if the element contains none
+     */
+    @Nullable
+    public static String findModelId(@Nullable JsonElement element) {
+        if (element == null) {
+            return null;
+        }
+        if (element.isJsonArray()) {
+            for (JsonElement item : element.getAsJsonArray()) {
+                String found = findModelId(item);
+                if (found != null) {
+                    return found;
+                }
+            }
+            return null;
+        }
+        if (!element.isJsonObject()) {
+            return null;
+        }
+
+        JsonObject object = element.getAsJsonObject();
+        String direct = getString(object, KEY_MODEL);
+        if (direct != null) {
+            return direct;
+        }
+        for (Map.Entry<String, JsonElement> member : object.entrySet()) {
+            String found = findModelId(member.getValue());
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
     }
 
     /**
