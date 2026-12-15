@@ -16,7 +16,7 @@ Companion project: none.
 ## Build and run
 
 ```bash
-./gradlew build        # build/libs/ResourceManager-3.1.0.jar (and the -sources jar)
+./gradlew build        # build/libs/ResourceManager-3.1.1.jar (and the -sources jar)
 ./gradlew runClient    # start a development client
 ```
 
@@ -28,7 +28,7 @@ All code lives in the `client` source set. Package tree under `net.dvmn2.resourc
 client
 ├── ResourceManagerClient          entry point
 ├── group                          creative tabs
-├── mixin                          accessor for the title of a creative tab
+├── mixin                          accessors for the title of a creative tab and for rebuilding all tabs
 ├── scanner                        resource reload listener and parsers
 │   └── handler                    one handler per shape of an item definition
 ├── state                          scan results
@@ -41,6 +41,7 @@ client
 | `ModItemGroups` | The four creative tabs; rebuilds them and the creative search index |
 | `CustomGroupTabs` | The pool of tabs for pack-defined groups; hands the groups out to them |
 | `ItemGroupAccessor` | Mixin accessor that replaces the title of a tab after registration |
+| `ItemGroupsAccessor` | Mixin invoker of `ItemGroups.updateEntries`; rebuilds and lays out all tabs |
 | `ResourcePackModelScanner` | Reload listener; runs the three parsers in order and triggers the refresh |
 | `ItemDefinitionParser` | Reads `items/`, hands each `model` object to the first matching handler |
 | `EquipmentAssetParser` | Reads `resourcemanager:equipment/`, builds armor variants from the metadata block |
@@ -52,8 +53,9 @@ client
 
 Lifecycle: the reload listener runs on the client thread at game start and after every resource reload. It
 clears `ScannedItemsState`, scans `items/` of every enabled pack, then `equipment/` and `groups/` of the
-`resourcemanager` namespace, gives the groups to the tabs of the pool, logs one summary line and, if a world is
-open, refreshes the tabs and the creative search index.
+`resourcemanager` namespace, gives the groups to the tabs of the pool, logs one summary line and, if a world
+is open, rebuilds and lays out all tabs (`ItemGroups.updateEntries`) and refreshes the creative search
+index.
 
 Threading: everything runs on the client thread, so the state needs no locking.
 
@@ -152,6 +154,15 @@ custom_data: { pack_name: "<pack name without file/ prefix and .zip suffix>" }
 - The tab registry is closed after the game starts and the title of a tab is final, while groups are known only
   after the packs are loaded. Hence the pool of 256 tabs and `ItemGroupAccessor`. A pool tab without a group has
   no entries, and the game does not show a tab without entries.
+- Fabric API orders the tabs of all mods by the text of their ids, not by registration order, and lays them out
+  (page, row, column) in a hook at the end of `ItemGroups.updateEntries`: visible tabs first, empty ones last.
+  The fixed tabs are therefore `fixed_<index>_<category>` (index = position in `Category`: `custom_model_data`,
+  `custom_name`, `item_model`, `equippable`), and the pool tabs are `group_000` to `group_255`. `fixed` sorts
+  before `group`, and the zero padding keeps `group_10` after `group_2`. Renaming a tab id changes the order.
+- After a reload the tabs are rebuilt with `ItemGroups.updateEntries` through `ItemGroupsAccessor`, not with
+  `ItemGroup.updateEntries` on each tab. The latter skips the Fabric API layout hook, so a tab that lost its
+  entries would vanish while the others stayed in place until the next world join. `updateDisplayContext`
+  cannot be used: it does nothing while the context is unchanged, and a reload does not change it.
 - A tab caches its icon, so the icon stack of every pool tab is created once and changed in place. The icon is
   always a paper stack: `item_model` is set to the icon's item model id, and `custom_model_data` to its string
   or removed. A stack of another item cannot be swapped in place, and a paper stack renders a vanilla item

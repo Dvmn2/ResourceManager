@@ -6,10 +6,10 @@ tabs of their own, so you can find and test them without digging through pack fi
 
 ## Features
 
-- **Item Models** tab: every custom item model from your packs, shown on a paper item.
 - **Custom Model Data** tab: every variant a pack selects by custom model data, already applied to the right
   item.
 - **Custom Name** tab: every item name a pack reacts to, already applied to the item.
+- **Item Models** tab: every custom item model from your packs, shown on a paper item.
 - **Equippable** tab: custom armor and elytra from your packs, ready to wear.
 - **Pack groups**: up to 256 more tabs that a pack defines, each with its own title, icon and items: armor,
   custom model data variants and item models.
@@ -41,8 +41,8 @@ None.
 
 ## Controls
 
-Open the creative inventory. The four tabs, and the group tabs if a pack defines any, appear next to the normal
-ones. Take an item with a click like any
+Open the creative inventory. The four tabs (Custom Model Data, Custom Name, Item Models, Equippable) appear next
+to the normal ones, followed by the group tabs if a pack defines any. Take an item with a click like any
 other creative item. After you change resource packs the tabs and the search box update on their own.
 
 ## Armor files
