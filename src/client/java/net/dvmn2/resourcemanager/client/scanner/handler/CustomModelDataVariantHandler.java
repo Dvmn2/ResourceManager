@@ -1,6 +1,7 @@
 package net.dvmn2.resourcemanager.client.scanner.handler;
 
 import com.google.gson.JsonObject;
+import net.dvmn2.resourcemanager.client.scanner.PreviewComponentApplier;
 import net.dvmn2.resourcemanager.client.state.ScannedItemsState;
 import net.dvmn2.resourcemanager.client.state.ScannedItemsState.Category;
 import net.dvmn2.resourcemanager.client.util.JsonUtils;
@@ -24,9 +25,16 @@ import java.util.List;
  * <p>
  * Every case becomes one preview item with the first value of the case already set; the tab is
  * {@code custom_model_data}. The preview is also indexed by the first model of its case, so a group can list
- * it by model id. Used on the client thread.
+ * it by model id. Components that a nested component select of the case needs, such as
+ * {@code potion_contents}, are set as well, see {@link PreviewComponentApplier}. Used on the client thread.
  */
 public final class CustomModelDataVariantHandler implements ItemDefinitionHandler {
+
+    private final PreviewComponentApplier componentApplier;
+
+    public CustomModelDataVariantHandler(PreviewComponentApplier componentApplier) {
+        this.componentApplier = componentApplier;
+    }
 
     @Override
     public boolean canHandle(JsonObject model) {
@@ -57,6 +65,7 @@ public final class CustomModelDataVariantHandler implements ItemDefinitionHandle
         ScannedItemsState.markSeen(Category.CUSTOM_MODEL_DATA, uniqueKey);
 
         ItemStack stack = new ItemStack(baseItem);
+        componentApplier.apply(stack, itemId, selectCase.model());
         ResourcePackUtils.tagWithPack(stack, ResourcePackUtils.displayName(resource));
         stack.set(DataComponentTypes.CUSTOM_MODEL_DATA, new CustomModelDataComponent(
                 List.of(),              // floats

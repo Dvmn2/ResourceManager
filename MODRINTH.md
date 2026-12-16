@@ -7,7 +7,8 @@ tabs of their own, so you can find and test them without digging through pack fi
 ## Features
 
 - **Custom Model Data** tab: every variant a pack selects by custom model data, already applied to the right
-  item.
+  item. If the variant also depends on another item property, such as the potion type, that property is set
+  too, so the item shows the right model.
 - **Custom Name** tab: every item name a pack reacts to, already applied to the item.
 - **Item Models** tab: every custom item model from your packs, shown on a paper item.
 - **Equippable** tab: custom armor and elytra from your packs, ready to wear.

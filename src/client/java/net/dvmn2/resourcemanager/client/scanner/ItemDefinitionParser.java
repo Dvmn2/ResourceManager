@@ -36,9 +36,11 @@ public final class ItemDefinitionParser {
 
     private static final String KEY_MODEL = "model";
 
+    private final PreviewComponentApplier componentApplier = new PreviewComponentApplier();
+
     private final List<ItemDefinitionHandler> handlers = List.of(
-            new CustomNameVariantHandler(),
-            new CustomModelDataVariantHandler(),
+            new CustomNameVariantHandler(componentApplier),
+            new CustomModelDataVariantHandler(componentApplier),
             new ItemModelPreviewHandler()
     );
 

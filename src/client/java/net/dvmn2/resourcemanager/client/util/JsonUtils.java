@@ -25,8 +25,10 @@ public final class JsonUtils {
      * @param values  the {@code when} values of the case, never empty
      * @param modelId id of the first model the case shows (see {@link #findModelId}), or {@code null} if the
      *                case shows none
+     * @param model   the {@code model} element of the case as written in the file, or {@code null} if the case
+     *                has none
      */
-    public record SelectCase(List<String> values, @Nullable String modelId) {
+    public record SelectCase(List<String> values, @Nullable String modelId, @Nullable JsonElement model) {
 
         public SelectCase {
             values = List.copyOf(values);
@@ -66,20 +68,11 @@ public final class JsonUtils {
     }
 
     /**
-     * Reads the {@code when} values of every case of a {@code select} model.
+     * Reads every case of a {@code select} model: its {@code when} values, the first model it shows and its
+     * {@code model} element.
      * <p>
-     * {@code when} may be a single string or an array of strings; cases without usable values are skipped.
-     *
-     * @return one non-empty list of values per usable case, in file order
-     */
-    public static List<List<String>> readCaseValues(JsonObject model) {
-        return readCases(model).stream().map(SelectCase::values).toList();
-    }
-
-    /**
-     * Reads every case of a {@code select} model: its {@code when} values and the first model it shows.
-     * <p>
-     * Cases without usable {@code when} values are skipped.
+     * {@code when} may be a single string or an array of strings. Cases without usable {@code when} values
+     * are skipped.
      *
      * @return one entry per usable case, in file order
      */
@@ -99,7 +92,8 @@ public final class JsonUtils {
             }
             List<String> values = readStringList(when);
             if (!values.isEmpty()) {
-                result.add(new SelectCase(values, findModelId(object.get(KEY_MODEL))));
+                JsonElement caseModel = object.get(KEY_MODEL);
+                result.add(new SelectCase(values, findModelId(caseModel), caseModel));
             }
         }
         return result;

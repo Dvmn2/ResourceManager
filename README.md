@@ -16,7 +16,7 @@ Companion project: none.
 ## Build and run
 
 ```bash
-./gradlew build        # build/libs/ResourceManager-3.1.1.jar (and the -sources jar)
+./gradlew build        # build/libs/ResourceManager-3.2.0.jar (and the -sources jar)
 ./gradlew runClient    # start a development client
 ```
 
@@ -47,6 +47,7 @@ client
 | `EquipmentAssetParser` | Reads `resourcemanager:equipment/`, builds armor variants from the metadata block |
 | `EquipmentType`, `EquipmentMaterial` | Type id to slot; material id to the four vanilla items |
 | `GroupParser` | Reads `resourcemanager:groups/`, resolves the listed equipment assets, model ids and model id masks |
+| `PreviewComponentApplier` | Sets on a preview the components that a nested `select` on `minecraft:component` needs |
 | `ItemDefinitionHandler` | Handler contract; one implementation per tab fed from `items/` |
 | `ScannedItemsState`, `ScannedGroup`, `GroupIcon` | The scan results: one list per tab, an equipment index, a model id index, the groups |
 | `JsonUtils`, `ResourcePackUtils`, `ModConstants` | JSON access, pack names and resource paths, shared constants |
@@ -148,6 +149,15 @@ custom_data: { pack_name: "<pack name without file/ prefix and .zip suffix>" }
 - The equip sound is the `sounds.json` key of the `resourcemanager` namespace equal to the asset path (for
   example `anarch`), or else the sound of the base item.
 - One equipment file can give several slots. A group takes all previews of an asset, not one slot.
+- A case of a `custom_model_data` or `custom_name` select may hold a nested `select` on `minecraft:component`,
+  for example on `potion_contents`. A preview with only the outer component would match none of its cases and
+  show the fallback model. `PreviewComponentApplier` follows the path to the first model, the same one
+  `JsonUtils.findModelId` finds, takes the first `when` value of the first case of every such nested select and
+  sets it on the preview, parsed with the codec of the component. The values are set before the variant's own
+  components, so those win on a clash. The scan runs before any world is joined, so registry entries are
+  resolved against the built-in registries. A value that needs a dynamic registry (for example enchantments)
+  cannot be read; it is logged as a warning and the preview stays without it. Nested selects on other
+  properties, such as `condition` or `range_dispatch`, are not evaluated.
 - Unreadable or malformed files are skipped. Each skip is logged at debug level; the total is part of the
   info summary line. Problems in the mod's own formats (no material, unknown asset in a group, no name) are
   logged as warnings.
